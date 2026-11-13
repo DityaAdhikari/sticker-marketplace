@@ -17,6 +17,7 @@
       </h3>
 
       <form method="POST" action="{{ url_for('toggle_wishlist', sticker_id=sticker.id) }}" class="pc-like-form" data-sticker-id="{{ sticker.id }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="pc-like-btn {{ 'liked' if liked }}"
                 data-name="{{ sticker.name }}"
                 title="{{ 'Remove from wishlist' if liked else 'Add to wishlist' }}"
@@ -28,7 +29,12 @@
       </form>
     </div>
 
-    <p class="pc-price">{{ sticker.price|rupees }}</p>
+    <p class="pc-price">
+        {{ sticker.price|rupees }}
+        {% if sticker.listing and sticker.listing.original_price and sticker.listing.original_price > sticker.price %}
+            <s class="pc-price-was">{{ sticker.listing.original_price|rupees }}</s>
+        {% endif %}
+    </p>
 
     {% if show_artist %}
       {% set artist_label = sticker.artist.handle or sticker.artist.display_name %}
@@ -37,6 +43,7 @@
         {% if not own %}
           <form method="POST" action="{{ url_for('toggle_follow', artist_id=sticker.artist.id) }}"
                 class="follow-form" data-artist-id="{{ sticker.artist.id }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="follow-btn follow-btn-sm {{ 'following' if following }}"
                     data-name="{{ artist_label }}"
                     aria-pressed="{{ 'true' if following else 'false' }}"

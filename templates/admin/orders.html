@@ -1,128 +1,100 @@
-{% extends "base.html" %}
+{% extends "admin/base.html" %}
+{% from "components/order_status.html" import payment_pill, fulfilment_pill %}
 
-{% block title %}Order Management | StickerNest{% endblock %}
+{# A status pill that is also a dropdown: picking an option saves it #}
+{% macro quick_select(order, field, pill_class, options, label) -%}
+    <form method="POST" action="{{ url_for('payments.admin_order_quick', order_id=order.id) }}" class="quick-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="field" value="{{ field }}">
+        <input type="hidden" name="next" value="{{ request.full_path }}">
+        <input type="hidden" name="reason" value="">
+        <label class="quick-pill {{ pill_class }}">
+            <span class="visually-hidden">{{ label }} for SN-{{ order.id }}</span>
+            <select name="value" class="quick-select" data-order="SN-{{ order.id }}" data-total="{{ order.total_paisa|paisa }}">
+                {% for value, text in options %}
+                    <option value="{{ value }}" {{ 'selected' if loop.first }}>{{ text }}</option>
+                {% endfor %}
+            </select>
+            <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+        </label>
+        <noscript><button type="submit" class="btn btn-outline btn-sm">Save</button></noscript>
+    </form>
+{%- endmacro %}
 
-{% block extra_css %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/orders.css') }}">
-{% endblock %}
+{% block title %}Orders | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}<span>Orders</span>{% endblock %}
+{% block page_title %}Orders{% endblock %}
 
 {% block content %}
-{% set status_names = {'paid': 'Paid', 'pending': 'Awaiting payment', 'failed': 'Failed'} %}
+{% set payment_names = {'pending': 'Unpaid', 'paid': 'Paid', 'failed': 'Failed', 'refunded': 'Refunded'} %}
+{% set fulfilment_names = {'pending': 'Pending', 'processing': 'Processing', 'shipped': 'Shipped', 'delivered': 'Delivered', 'cancelled': 'Cancelled'} %}
 
-<div class="admin-dashboard">
-
-    <header class="admin-header">
-        <span class="admin-eyebrow">STICKERNEST ADMINISTRATION</span>
-        <h1>Order Management</h1>
-        <p>Monitor customer orders and reconcile Khalti and eSewa payments.</p>
-    </header>
-
-    <!-- Stuck orders alert -->
+    <!-- Stuck orders -->
     {% if stale_count %}
-        <form method="POST"
-              action="{{ url_for('payments.admin_reconcile_orders') }}"
-              class="review-alert reconcile-alert">
-            <span class="review-alert-icon"><i class="fa-solid fa-rotate"></i></span>
-            <span class="review-alert-text">
-                <strong>{{ stale_count }} {{ 'order has' if stale_count == 1 else 'orders have' }} been awaiting payment for over {{ reconcile_minutes }} minutes</strong>
-                <span>Reconcile asks Khalti and eSewa for their real status and settles them.</span>
-            </span>
-            <button type="submit" class="review-alert-cta">Reconcile now →</button>
+        <form method="POST" action="{{ url_for('payments.admin_reconcile_orders') }}" class="notice-bar">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <i class="fa-solid fa-rotate"></i>
+            <span><strong>{{ stale_count }}</strong> {{ 'order has' if stale_count == 1 else 'orders have' }} been unpaid for over {{ reconcile_minutes }} minutes.</span>
+            <button type="submit" class="btn btn-outline btn-sm">Reconcile with Khalti / eSewa</button>
         </form>
     {% endif %}
 
-    <!-- Overview -->
-    <section class="admin-overview">
-        <div class="admin-stats">
-
-            <div class="stat-card">
-                <div class="stat-top">
-                    <span class="stat-label">Total Orders</span>
-                    <span class="stat-icon">▤</span>
-                </div>
-                <p class="stat-number">{{ total_orders }}</p>
-                <span class="stat-description">Every checkout attempt</span>
-            </div>
-
-            <div class="stat-card">
-                <div class="stat-top">
-                    <span class="stat-label">Revenue</span>
-                    <span class="stat-icon">₨</span>
-                </div>
-                <p class="stat-number">{{ revenue|rupees }}</p>
-                <span class="stat-description">From {{ status_counts.get('paid', 0) }} paid orders</span>
-            </div>
-
-            <div class="stat-card">
-                <div class="stat-top">
-                    <span class="stat-label">Awaiting Payment</span>
-                    <span class="stat-icon">⧗</span>
-                </div>
-                <p class="stat-number">{{ status_counts.get('pending', 0) }}</p>
-                <span class="stat-description">Not yet confirmed by the provider</span>
-            </div>
-
-            <div class="stat-card">
-                <div class="stat-top">
-                    <span class="stat-label">Failed</span>
-                    <span class="stat-icon">✕</span>
-                </div>
-                <p class="stat-number">{{ status_counts.get('failed', 0) }}</p>
-                <span class="stat-description">Cancelled, expired or mismatched</span>
-            </div>
-
-        </div>
-    </section>
+    <!-- Summary: one small strip, each figure links to its orders -->
+    <nav class="stat-strip" aria-label="Order summary">
+        <a href="{{ url_for('payments.admin_orders') }}"><span>Orders</span><strong>{{ total_orders }}</strong></a>
+        <a href="{{ url_for('payments.admin_orders', status='paid') }}"><span>Gross sales</span><strong>{{ revenue|rupees }}</strong></a>
+        <a href="{{ url_for('payments.admin_orders', status='pending') }}"><span>Unpaid</span><strong>{{ status_counts.get('pending', 0) }}</strong></a>
+        <a href="{{ url_for('payments.admin_orders', fulfilment='processing') }}"><span>To ship</span><strong>{{ to_ship }}</strong></a>
+        <a href="{{ url_for('payments.admin_orders', status='refunded') }}"><span>Refunded</span><strong>{{ status_counts.get('refunded', 0) }}</strong></a>
+    </nav>
 
     <section class="admin-overview">
 
-        <div class="user-heading">
-            <h2>Orders</h2>
-            <p>{{ pagination.total }} matching {{ 'order' if pagination.total == 1 else 'orders' }}</p>
-        </div>
+        <!-- Search and filters -->
+        <form method="GET" action="{{ url_for('payments.admin_orders') }}" class="filter-bar">
+            <label class="search-field">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="search" name="search" value="{{ filters.search }}"
+                       placeholder="SN-12, email or payment ref" aria-label="Search orders">
+            </label>
 
-        <!-- Search and Filter -->
-        <form method="GET"
-              action="{{ url_for('payments.admin_orders') }}"
-              class="user-filter-form">
-
-            <input
-                type="text"
-                name="search"
-                placeholder="Order ID, customer, email or transaction ref..."
-                value="{{ filters.search }}"
-            >
-
-            <select name="method">
-                <option value="">All Methods</option>
-                <option value="khalti" {% if filters.method == "khalti" %}selected{% endif %}>Khalti</option>
-                <option value="esewa" {% if filters.method == "esewa" %}selected{% endif %}>eSewa</option>
+            <select name="fulfilment" aria-label="Order status" onchange="this.form.submit()">
+                <option value="">Order status</option>
+                {% for value, label in fulfilment_names.items() %}
+                <option value="{{ value }}" {% if filters.fulfilment == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
             </select>
 
-            <select name="status">
-                <option value="">All Statuses</option>
-                {% for value, label in status_names.items() %}
+            <select name="status" aria-label="Payment status" onchange="this.form.submit()">
+                <option value="">Payment</option>
+                {% for value, label in payment_names.items() %}
                 <option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>
                 {% endfor %}
             </select>
 
-            <label class="date-filter">
-                From
-                <input type="date" name="from" value="{{ filters['from'] }}">
-            </label>
+            <select name="method" aria-label="Payment method" onchange="this.form.submit()">
+                <option value="">Method</option>
+                <option value="khalti" {% if filters.method == "khalti" %}selected{% endif %}>Khalti</option>
+                <option value="esewa" {% if filters.method == "esewa" %}selected{% endif %}>eSewa</option>
+                <option value="cod" {% if filters.method == "cod" %}selected{% endif %}>Cash on Delivery</option>
+            </select>
 
-            <label class="date-filter">
-                To
-                <input type="date" name="to" value="{{ filters.to }}">
-            </label>
+            <label class="date-filter">From <input type="date" name="from" value="{{ filters['from'] }}"></label>
+            <label class="date-filter">To <input type="date" name="to" value="{{ filters.to }}"></label>
 
-            <button type="submit">Apply Filters</button>
+            <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+            {% if active_filters %}
+                <a href="{{ url_for('payments.admin_orders') }}" class="btn btn-outline btn-sm"><i class="fa-solid fa-xmark"></i> Clear</a>
+            {% endif %}
 
-            <a href="{{ url_for('payments.admin_orders') }}"
-               class="clear-filter">
-                Clear
-            </a>
-
+            <div class="filter-bar-end">
+                <span class="result-count">{{ pagination.total }} {{ 'order' if pagination.total == 1 else 'orders' }}</span>
+                <a href="{{ url_for('payments.admin_export_orders', **active_filters) }}" class="icon-btn export-btn"
+                   title="Export these orders as CSV" aria-label="Export these orders as CSV">
+                    <i class="fa-solid fa-download"></i>
+                </a>
+            </div>
         </form>
 
         <!-- Order Table -->
@@ -138,8 +110,9 @@
                         <th>Items</th>
                         <th>Total</th>
                         <th>Method</th>
-                        <th>Status</th>
-                        <th>Transaction</th>
+                        <th>Order status</th>
+                        <th>Payment</th>
+                        <th>Payment ref</th>
                     </tr>
                 </thead>
 
@@ -149,30 +122,35 @@
                     <tr>
                         <td>
                             <a href="{{ url_for('payments.admin_order_detail', order_id=order.id) }}" class="order-link">
-                                #{{ order.id }}
+                                SN-{{ order.id }}
                             </a>
                         </td>
                         <td>
                             <strong class="table-primary">{{ order.user.name }}</strong>
                             <span class="table-secondary">{{ order.user.email }}</span>
                         </td>
-                        <td>{{ order.created_at.strftime('%d %b %Y, %I:%M %p') }}</td>
+                        <td class="table-secondary-cell">{{ order.created_at|npt }}</td>
                         <td>{{ order.item_count }}</td>
                         <td>{{ order.total_paisa|paisa }}</td>
+                        {% set q = quick[order.id] %}
                         <td>
-                            <span class="method-label method-{{ order.payment_method }}">
-                                {{ 'eSewa' if order.payment_method == 'esewa' else 'Khalti' }}
-                            </span>
+                            {% if q.method %}{{ quick_select(order, 'method', 'method-label method-' ~ order.payment_method, q.method, 'Payment method') }}
+                            {% else %}<span class="method-label method-{{ order.payment_method }}">{{ order.method_label }}</span>{% endif %}
                         </td>
                         <td>
-                            <span class="order-status order-{{ order.status }}">{{ status_names[order.status] }}</span>
+                            {% if q.fulfilment %}{{ quick_select(order, 'fulfilment', 'order-status fulfil-' ~ order.fulfilment_status, q.fulfilment, 'Order status') }}
+                            {% else %}{{ fulfilment_pill(order) }}{% endif %}
                         </td>
-                        <td class="summary-code">{{ order.transaction_id or '—' }}</td>
+                        <td>
+                            {% if q.payment %}{{ quick_select(order, 'payment', 'order-status order-' ~ order.status, q.payment, 'Payment') }}
+                            {% else %}{{ payment_pill(order) }}{% endif %}
+                        </td>
+                        <td class="summary-code">{{ order.transaction_id or order.payment_reference or '—' }}</td>
                     </tr>
 
                     {% else %}
                     <tr>
-                        <td colspan="8" class="empty-users">
+                        <td colspan="9" class="empty-users">
                             No matching orders found.
                         </td>
                     </tr>
@@ -209,11 +187,29 @@
 
     </section>
 
-    <a href="{{ url_for('admin_dashboard') }}"
-       class="back-dashboard">
-        ← Back to Dashboard
-    </a>
+{% endblock %}
 
-</div>
-
+{% block extra_js %}
+<script>
+// Save a dropdown change straight away; cancelling asks for a reason,
+// recording cash asks for confirmation
+document.querySelectorAll('.quick-select').forEach(function (select) {
+    var original = select.value;
+    select.addEventListener('change', function () {
+        var form = select.form;
+        var name = select.dataset.order;
+        var value = select.value;
+        if (value === 'cancelled') {
+            var reason = prompt('Why is ' + name + ' being cancelled?');
+            if (!reason || !reason.trim()) { select.value = original; return; }
+            form.elements.reason.value = reason.trim();
+        } else if (form.elements.field.value === 'payment' && value === 'paid') {
+            if (!confirm('Record ' + select.dataset.total + ' cash received for ' + name + '?')) { select.value = original; return; }
+        } else if (form.elements.field.value === 'method') {
+            if (!confirm('Switch ' + name + ' to cash on delivery? The customer will pay the courier.')) { select.value = original; return; }
+        }
+        form.submit();
+    });
+});
+</script>
 {% endblock %}

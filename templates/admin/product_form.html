@@ -1,0 +1,502 @@
+{% extends "admin/base.html" %}
+
+{% set editing = product is not none %}
+{% set pending_review = editing and product.status != 'approved' %}
+
+{# Inline error under a field #}
+{% macro error(field) -%}
+    {% if errors.get(field) %}<p class="field-error" id="{{ field }}-error">{{ errors[field] }}</p>{% endif %}
+{%- endmacro %}
+
+{% macro invalid(field) -%}
+    {% if errors.get(field) %}aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}
+{%- endmacro %}
+
+{# Give the form the full width: the sidebar starts as an icon rail here #}
+{% block sidebar_state %}collapsed{% endblock %}
+
+{% block title %}{{ 'Edit ' ~ product.name if editing else 'New Product' }} | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}
+<a href="{{ url_for('admin_stickers') }}">Products</a>
+<span>{{ 'Edit product' if editing else 'New product' }}</span>
+{% endblock %}
+
+{% block page_title %}{{ product.name if editing else 'New Product' }}{% endblock %}
+
+{% block page_subtitle %}
+{% if editing %}
+    STK-{{ '%04d'|format(product.id) }} ·
+    <span class="review-status review-{{ {'published': 'approved', 'draft': 'pending', 'archived': 'archived'}.get(product.admin_state, product.admin_state) }}">
+        {{ {'published': 'Published', 'draft': 'Draft', 'archived': 'Archived', 'pending': 'Pending review', 'rejected': 'Rejected'}[product.admin_state] }}
+    </span>
+{% endif %}
+{% endblock %}
+
+
+{% block content %}
+
+{% if pending_review %}
+    <div class="review-alert">
+        <span class="review-alert-icon"><i class="fa-solid fa-hourglass-half"></i></span>
+        <span class="review-alert-text">
+            <strong>
+                {% if product.status == 'pending' %}Submitted by {{ product.artist.display_name }} and waiting for review{% else %}Rejected{% if product.review.admin_note %}: “{{ product.review.admin_note }}”{% endif %}{% endif %}
+            </strong>
+            <span>The artist suggested {{ product.review.proposed_price|rupees }}. Saving here approves it; set the status to Draft to keep it out of the shop for now.</span>
+        </span>
+    </div>
+{% endif %}
+
+<form method="POST" enctype="multipart/form-data" class="product-form" novalidate
+      action="{{ url_for('admin_product_edit', sticker_id=product.id) if editing else url_for('admin_product_new') }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="product-form-main">
+
+        <!-- Product information -->
+        <section class="card form-card">
+            <h2>Product Information</h2>
+
+            <div class="field">
+                <label for="name">Product name</label>
+                <input type="text" id="name" name="name" maxlength="100" required
+                       value="{{ values.get('name', '') }}" placeholder="e.g. Kathmandu Temple Badge" {{ invalid('name') }}>
+                {{ error('name') }}
+            </div>
+
+            <div class="field">
+                <label for="slug">Product URL</label>
+                <div class="input-prefix">
+                    <span>/products/</span>
+                    <input type="text" id="slug" name="slug" maxlength="100"
+                           value="{{ values.get('slug', '') }}" placeholder="made from the name"
+                           data-auto="{{ 'false' if values.get('slug') else 'true' }}" {{ invalid('slug') }}>
+                </div>
+                {{ error('slug') }}
+            </div>
+
+            <div class="field-row">
+                <div class="field">
+                    <label for="category_id">Category</label>
+                    <select id="category_id" name="category_id" required {{ invalid('category_id') }}>
+                        <option value="">Select category</option>
+                        {% for category in categories %}
+                            <option value="{{ category.id }}" {{ 'selected' if values.get('category_id')|string == category.id|string }}>{{ category.name }}</option>
+                        {% endfor %}
+                    </select>
+                    {{ error('category_id') }}
+                </div>
+
+                <div class="field">
+                    <label for="artist_id">Artist</label>
+                    <select id="artist_id" name="artist_id" required {{ invalid('artist_id') }}>
+                        <option value="">Select artist</option>
+                        {% for artist in artists %}
+                            <option value="{{ artist.id }}" {{ 'selected' if values.get('artist_id')|string == artist.id|string }}>
+                                {{ artist.display_name }}{% if not artist.user_id %} (no account){% endif %}
+                            </option>
+                        {% endfor %}
+                    </select>
+                    {{ error('artist_id') }}
+                </div>
+            </div>
+
+            <div class="field">
+                <label for="description">Description</label>
+                <textarea id="description" name="description" rows="5"
+                          placeholder="What it shows, where it sticks, anything that makes it special.">{{ values.get('description', '') }}</textarea>
+            </div>
+        </section>
+
+        <!-- Media -->
+        <section class="card form-card">
+            <h2>Images</h2>
+            <p class="card-sub">PNG, JPG or WebP. The main image is used on product cards.</p>
+
+            <div class="media-grid">
+                <label class="media-main {{ 'has-error' if errors.get('image') }}" for="image">
+                    <img id="image-preview" alt=""
+                         {% if editing %}src="{{ url_for('static', filename='uploads/' + product.image) }}"{% else %}hidden{% endif %}>
+                    <span class="media-empty" {% if editing %}hidden{% endif %}>
+                        <i class="fa-regular fa-image"></i>
+                        <strong>Main image</strong>
+                        <small>Click to upload</small>
+                    </span>
+                    <span class="media-change">{{ 'Replace' if editing else 'Choose' }} image</span>
+                    <input type="file" id="image" name="image" accept="image/png,image/jpeg,image/webp" class="visually-hidden">
+                </label>
+
+                <!-- Additional images: always {{ max_photos }} slots, filled or empty -->
+                <div class="media-slots" aria-label="Additional images">
+                    {% set photos = product.photos if editing else [] %}
+                    {% for photo in photos[:max_photos] %}
+                        <label class="media-slot filled">
+                            <img src="{{ url_for('static', filename='uploads/' + photo.filename) }}" alt="Additional image {{ loop.index }}">
+                            <span class="media-remove">
+                                <input type="checkbox" name="remove_photo" value="{{ photo.id }}"> Remove
+                            </span>
+                        </label>
+                    {% endfor %}
+                    {% for _ in range(max_photos - photos[:max_photos]|length) %}
+                        <label class="media-slot {{ 'has-error' if loop.index0 in errors.get('photo_slots', []) }}">
+                            <img alt="" hidden>
+                            <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                            <span class="visually-hidden">Add an additional image</span>
+                            <input type="file" name="photos" accept="image/png,image/jpeg,image/webp" class="visually-hidden">
+                        </label>
+                    {% endfor %}
+                </div>
+            </div>
+            {{ error('image') }}
+            {{ error('photos') }}
+            <p class="field-error" id="upload-error" hidden></p>
+        </section>
+
+        <!-- Pricing & inventory -->
+        <section class="card form-card">
+            <h2>Pricing &amp; Inventory</h2>
+            <p class="card-sub">Prices are in Nepali rupees.</p>
+
+            <div class="field-row">
+                <div class="field">
+                    <label for="price">Selling price (Rs.)</label>
+                    <input type="number" id="price" name="price" step="0.01" min="0.01" required
+                           value="{{ values.get('price', '') }}" placeholder="0.00" {{ invalid('price') }}>
+                    {{ error('price') }}
+                </div>
+                <div class="field">
+                    <label for="original_price">Original price (Rs.) <small>optional</small></label>
+                    <input type="number" id="original_price" name="original_price" step="0.01" min="0.01"
+                           value="{{ values.get('original_price', '') }}" placeholder="Shown struck through" {{ invalid('original_price') }}>
+                    {{ error('original_price') }}
+                </div>
+            </div>
+
+            <fieldset class="field">
+                <legend>Product type</legend>
+                <div class="choice-cards">
+                    {% for value, label, hint in [('physical', 'Physical', 'Printed and shipped'), ('digital', 'Digital', 'Download, no stock'), ('custom', 'Custom', 'Made to order')] %}
+                        <label class="choice-card">
+                            <input type="radio" name="product_type" value="{{ value }}"
+                                   {{ 'checked' if values.get('product_type', 'physical') == value }}>
+                            <span><strong>{{ label }}</strong><small>{{ hint }}</small></span>
+                        </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+
+            <div class="field-row physical-only">
+                <div class="field">
+                    <label for="stock">Stock quantity</label>
+                    <input type="number" id="stock" name="stock" min="0" step="1"
+                           value="{{ values.get('stock', '') }}" placeholder="Leave empty to not track" {{ invalid('stock') }}>
+                    {{ error('stock') }}
+                    <p class="field-hint">Sells out automatically at 0. Paid orders reduce it.</p>
+                </div>
+                <fieldset class="field">
+                    <legend>Available sizes</legend>
+                    <div class="chip-checks">
+                        {% for size in sizes %}
+                            <label><input type="checkbox" name="sizes" value="{{ size }}"
+                                          {{ 'checked' if size in values.get('sizes', []) }}><span>{{ size }}</span></label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+            </div>
+        </section>
+
+        <!-- Details -->
+        <section class="card form-card">
+            <h2>Details</h2>
+            <p class="card-sub">Shown under "About this product". All optional.</p>
+
+            <div class="field-row field-row-3">
+                <div class="field">
+                    <label for="material">Material</label>
+                    <input type="text" id="material" name="material" maxlength="120"
+                           value="{{ values.get('material', '') }}" placeholder="Vinyl">
+                </div>
+                <div class="field">
+                    <label for="dimensions">Dimensions</label>
+                    <input type="text" id="dimensions" name="dimensions" maxlength="60"
+                           value="{{ values.get('dimensions', '') }}" placeholder="7.5 × 7.5 cm">
+                </div>
+                <div class="field">
+                    <label for="finish">Finish</label>
+                    <input type="text" id="finish" name="finish" maxlength="60"
+                           value="{{ values.get('finish', '') }}" placeholder="Matte">
+                </div>
+            </div>
+
+            <div class="field">
+                <label for="tags">Tags</label>
+                {# A list after validation, a string when loaded from the product #}
+                {% set tags = values.get('tags') or '' %}
+                <input type="text" id="tags" name="tags"
+                       value="{{ tags if tags is string else tags|join(', ') }}"
+                       placeholder="himalaya, travel, laptop" {{ invalid('tags') }}>
+                {{ error('tags') }}
+                <p class="field-hint">Separate with commas. Shoppers can find the product by these in search.</p>
+            </div>
+        </section>
+    </div>
+
+    <aside class="product-form-side">
+
+        <!-- How the product card looks in the shop, updated as you type -->
+        <section class="card form-card shop-preview">
+            <h2>Shop preview</h2>
+            <article class="preview-card">
+                <div class="preview-media">
+                    <img id="preview-img" alt=""
+                         {% if editing %}src="{{ url_for('static', filename='uploads/' + product.image) }}"{% else %}hidden{% endif %}>
+                    <i class="fa-regular fa-image" id="preview-noimg" {% if editing %}hidden{% endif %}></i>
+                </div>
+                <div class="preview-body">
+                    <div class="preview-title-row">
+                        <strong id="preview-name">{{ values.get('name') or 'Product name' }}</strong>
+                        <span class="preview-like" aria-hidden="true"><i class="fa-regular fa-heart"></i></span>
+                    </div>
+                    <p class="preview-price">
+                        <span id="preview-price"></span>
+                        <s id="preview-was"></s>
+                    </p>
+                    <p class="preview-artist" id="preview-artist"></p>
+                    <span class="preview-buy">Buy Now</span>
+                </div>
+            </article>
+        </section>
+
+        <section class="card form-card">
+            <h2>Status</h2>
+
+            <div class="field">
+                <label for="publish_status">Publication</label>
+                <select id="publish_status" name="publish_status">
+                    {% for value, label in [('draft', 'Draft: hidden, still being edited'), ('published', 'Published: visible in the shop'), ('archived', 'Archived: retired, kept for orders')] %}
+                        <option value="{{ value }}" {{ 'selected' if values.get('publish_status') == value }}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <label class="switch-row">
+                <span>
+                    <strong>Featured</strong>
+                    <small>Show on the homepage</small>
+                </span>
+                <input type="checkbox" name="featured" class="switch" {{ 'checked' if values.get('featured') in (true, 'on') }}>
+            </label>
+        </section>
+
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary btn-block">
+                {{ 'Save changes' if editing else 'Create product' }}
+            </button>
+            <a href="{{ url_for('admin_stickers') }}" class="btn btn-outline btn-block">Cancel</a>
+        </div>
+    </aside>
+</form>
+
+{% if editing %}
+    <section class="card form-card danger-zone">
+        <div>
+            <h2>Reject or remove</h2>
+            <p class="card-sub">Rejecting sends it back to the artist. Archiving keeps it for order history; deleting is only possible before anyone buys it.</p>
+        </div>
+        <div class="danger-actions">
+            {% if product.status != 'rejected' %}
+                <form method="POST" action="{{ url_for('admin_reject_sticker', sticker_id=product.id) }}" class="reject-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label class="visually-hidden" for="reject-note">Note for the artist</label>
+                    <input type="text" id="reject-note" name="note" maxlength="300" placeholder="Note for the artist (optional)">
+                    <button type="submit" class="btn btn-outline">
+                        <i class="fa-solid fa-ban"></i> {{ 'Reject' if product.status == 'pending' else 'Send back' }}
+                    </button>
+                </form>
+            {% endif %}
+            {% if product.admin_state != 'archived' and product.status == 'approved' %}
+                <form method="POST" action="{{ url_for('admin_product_status', sticker_id=product.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="status" value="archived">
+                    <button type="submit" class="btn btn-outline"><i class="fa-solid fa-box-archive"></i> Archive</button>
+                </form>
+            {% endif %}
+            <form method="POST" action="{{ url_for('admin_delete_sticker', sticker_id=product.id) }}"
+                  data-confirm="Delete &quot;{{ product.name }}&quot;? This cannot be undone."
+                  onsubmit="return confirm(this.dataset.confirm);">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-outline"><i class="fa-regular fa-trash-can"></i> Delete</button>
+            </form>
+        </div>
+    </section>
+{% endif %}
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    // Fill the URL from the name until the slug is edited by hand
+    var name = document.getElementById('name');
+    var slug = document.getElementById('slug');
+    function slugify(text) {
+        return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 100);
+    }
+    name.addEventListener('input', function () {
+        if (slug.dataset.auto === 'true') slug.value = slugify(name.value);
+    });
+    slug.addEventListener('input', function () { slug.dataset.auto = slug.value ? 'false' : 'true'; });
+
+    // Preview the main image before saving
+    var image = document.getElementById('image');
+    var preview = document.getElementById('image-preview');
+    image.addEventListener('change', function () {
+        var file = image.files[0];
+        if (!file) return;
+        var problem = fileProblem(file);
+        showUploadError(image.closest('.media-main'), problem);
+        if (problem) { image.value = ''; return; }
+        preview.src = URL.createObjectURL(file);
+        preview.hidden = false;
+        var empty = document.querySelector('.media-empty');
+        if (empty) empty.hidden = true;
+        var shown = document.getElementById('preview-img');
+        shown.src = preview.src;
+        shown.hidden = false;
+        document.getElementById('preview-noimg').hidden = true;
+    });
+
+    // ---- Upload checks: a wrong file turns its own box red
+    var TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+    var MAX_BYTES = 16 * 1024 * 1024;
+    var uploadError = document.getElementById('upload-error');
+
+    function fileProblem(file) {
+        if (TYPES.indexOf(file.type) === -1) return '"' + file.name + '" isn\'t a PNG, JPG or WebP image.';
+        if (file.size > MAX_BYTES) return '"' + file.name + '" is larger than 16 MB.';
+        return '';
+    }
+    function showUploadError(box, message) {
+        box.classList.toggle('has-error', !!message);
+        uploadError.textContent = message;
+        uploadError.hidden = !message;
+    }
+
+    // Each empty slot previews the image picked for it
+    document.querySelectorAll('.media-slot input[type="file"]').forEach(function (input) {
+        input.addEventListener('change', function () {
+            var slot = input.closest('.media-slot');
+            var img = slot.querySelector('img');
+            var file = input.files[0];
+            var problem = file ? fileProblem(file) : '';
+            if (problem) input.value = '';
+            showUploadError(slot, problem);
+            var ok = file && !problem;
+            img.hidden = !ok;
+            if (ok) img.src = URL.createObjectURL(file);
+            slot.classList.toggle('filled', !!ok);
+        });
+    });
+
+    // Shop preview card
+    var price = document.getElementById('price');
+    var was = document.getElementById('original_price');
+    var artist = document.getElementById('artist_id');
+    function rupees(value) {
+        var n = parseFloat(value);
+        if (!(n > 0)) return '';
+        var whole = Math.floor(n), paisa = Math.round((n - whole) * 100);
+        var digits = String(whole), last = digits.slice(-3), rest = digits.slice(0, -3);
+        if (rest) last = rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + last;
+        return 'Rs. ' + last + (paisa ? '.' + String(paisa).padStart(2, '0') : '');
+    }
+    function syncPreview() {
+        document.getElementById('preview-name').textContent = name.value.trim() || 'Product name';
+        document.getElementById('preview-price').textContent = rupees(price.value) || 'Rs. 0';
+        var showWas = parseFloat(was.value) > parseFloat(price.value);
+        document.getElementById('preview-was').textContent = showWas ? rupees(was.value) : '';
+        var option = artist.options[artist.selectedIndex];
+        document.getElementById('preview-artist').textContent =
+            artist.value ? option.text.replace(/\s*\(no account\)\s*$/, '').trim() : '';
+    }
+    [name, price, was].forEach(function (el) { el.addEventListener('input', syncPreview); });
+    artist.addEventListener('change', syncPreview);
+    syncPreview();
+
+    // ---- Required fields: checked before sending, the field turns red
+    var form = document.querySelector('.product-form');
+    var editing = {{ 'true' if editing else 'false' }};
+
+    function setFieldError(input, message) {
+        var field = input.closest('.field') || input.closest('.media-main');
+        var id = input.id + '-client-error';
+        var note = document.getElementById(id);
+        if (message) {
+            input.setAttribute('aria-invalid', 'true');
+            if (!note) {
+                note = document.createElement('p');
+                note.className = 'field-error';
+                note.id = id;
+                (input.closest('.media-main') ? input.closest('section') : field).appendChild(note);
+            }
+            note.textContent = message;
+            input.setAttribute('aria-describedby', id);
+        } else {
+            input.removeAttribute('aria-invalid');
+            if (note) note.remove();
+        }
+        if (field && field.classList.contains('media-main')) field.classList.toggle('has-error', !!message);
+    }
+
+    var checks = [
+        [name, function () { return name.value.trim() ? '' : 'Give the product a name.'; }],
+        [price, function () { return parseFloat(price.value) > 0 ? '' : 'Enter a selling price above 0.'; }],
+        [was, function () {
+            return !was.value || parseFloat(was.value) > parseFloat(price.value) ? '' : 'Should be higher than the selling price, or leave it empty.';
+        }],
+        [document.getElementById('category_id'), function (el) { return el.value ? '' : 'Choose a category.'; }],
+        [artist, function () { return artist.value ? '' : 'Choose the artist this product belongs to.'; }],
+        [image, function () { return editing || image.files.length ? '' : 'Upload the main product image.'; }],
+    ];
+
+    form.addEventListener('submit', function (event) {
+        var first = null;
+        checks.forEach(function (check) {
+            var message = check[1](check[0]);
+            setFieldError(check[0], message);
+            if (message && !first) first = check[0];
+        });
+        if (first) {
+            event.preventDefault();
+            var target = first.closest('.media-main') || first;
+            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            if (first.type !== 'file') first.focus({ preventScroll: true });
+        }
+    });
+
+    // Clear a field's red state as soon as it's fixed
+    checks.forEach(function (check) {
+        var el = check[0];
+        el.addEventListener(el.tagName === 'SELECT' || el.type === 'file' ? 'change' : 'input', function () {
+            if (el.getAttribute('aria-invalid') === 'true' && !check[1](el)) setFieldError(el, '');
+        });
+    });
+
+    // After a server-side error, bring the first marked field into view
+    var marked = document.querySelector('[aria-invalid="true"], .media-main.has-error, .media-slot.has-error');
+    if (marked) marked.scrollIntoView({ block: 'center' });
+
+    // Digital products have no stock or print sizes
+    function syncType() {
+        var digital = document.querySelector('input[name="product_type"]:checked').value === 'digital';
+        document.querySelectorAll('.physical-only').forEach(function (el) { el.hidden = digital; });
+    }
+    document.querySelectorAll('input[name="product_type"]').forEach(function (radio) {
+        radio.addEventListener('change', syncType);
+    });
+    syncType();
+})();
+</script>
+{% endblock %}

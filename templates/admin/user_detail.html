@@ -1,0 +1,542 @@
+{% extends "admin/base.html" %}
+{% from "components/order_status.html" import payment_pill, fulfilment_pill %}
+
+{% set status_names = {'paid': 'Paid', 'pending': 'Awaiting payment', 'failed': 'Failed'} %}
+{% set login_pills = {'ok': 'approved', 'wrong_password': 'pending', 'unknown_account': 'pending', 'locked': 'rejected', 'blocked': 'rejected'} %}
+{% set account_status = state.status if state else 'active' %}
+
+{% block title %}{{ user.name }} | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}
+<a href="{{ url_for('admin_users') }}">Users</a>
+<span>{{ user.name }}</span>
+{% endblock %}
+
+{% block page_title %}{{ user.name }}{% endblock %}
+
+{% block page_subtitle %}
+{% set status_label = {'deleted': 'Deleted', 'blocked': 'Blocked'}.get(account_status, 'Active') %}
+<span class="user-meta">
+    <span class="user-status user-status-{{ status_label|lower }}">
+        <span class="user-status-dot" aria-hidden="true"></span>{{ status_label }}
+    </span>
+    {% if state and state.registered_at %}
+        <span class="user-meta-item"><i class="fa-regular fa-calendar" aria-hidden="true"></i> Joined {{ state.registered_at|npt(false) }}</span>
+    {% endif %}
+</span>
+{% endblock %}
+
+{% block page_actions %}
+{% if user.artist %}
+    <a href="{{ url_for('admin_artist_detail', artist_id=user.artist.id) }}" class="btn btn-outline">
+        <i class="fa-solid fa-palette"></i> Artist profile
+    </a>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+
+{% if account_status == 'blocked' %}
+    <div class="review-alert">
+        <span class="review-alert-icon"><i class="fa-solid fa-ban"></i></span>
+        <span class="review-alert-text">
+            <strong>Blocked {{ state.blocked_at|npt }}{% if state.blocked_by %} by {{ state.blocked_by.name }}{% endif %}</strong>
+            <span>{{ state.blocked_reason }}</span>
+        </span>
+    </div>
+{% elif locked_until %}
+    <div class="review-alert">
+        <span class="review-alert-icon"><i class="fa-solid fa-lock"></i></span>
+        <span class="review-alert-text">
+            <strong>Login locked until {{ locked_until|npt }} NPT</strong>
+            <span>Too many wrong passwords. It unlocks by itself, or after a password reset.</span>
+        </span>
+        <form method="POST" action="{{ url_for('admin_user_unlock', user_id=user.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="review-alert-cta">Unlock now</button>
+        </form>
+    </div>
+{% elif state and state.deletion_requested_at and account_status != 'deleted' %}
+    <div class="review-alert">
+        <span class="review-alert-icon"><i class="fa-solid fa-user-xmark"></i></span>
+        <span class="review-alert-text">
+            <strong>Deletion requested {{ state.deletion_requested_at|npt }}</strong>
+            <span>{{ state.deletion_reason }}</span>
+        </span>
+    </div>
+{% endif %}
+
+<section class="kpi-grid" aria-label="Customer summary">
+    <div class="kpi-card">
+        <span class="kpi-label"><i class="fa-solid fa-receipt"></i> Total orders</span>
+        <p class="kpi-value">{{ paid_count }}</p>
+        <p class="kpi-foot"><span class="kpi-period">paid · {{ order_count }} placed in total</span></p>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label"><i class="fa-solid fa-wallet"></i> Total spending</span>
+        <p class="kpi-value">{{ spent|paisa }}</p>
+        <p class="kpi-foot"><span class="kpi-period">across paid orders</span></p>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label"><i class="fa-regular fa-heart"></i> Wishlist</span>
+        <p class="kpi-value">{{ wishlist|length }}</p>
+        <p class="kpi-foot"><span class="kpi-period">saved {{ 'product' if wishlist|length == 1 else 'products' }}</span></p>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label"><i class="fa-regular fa-star"></i> Reviews</span>
+        <p class="kpi-value">{{ reviews|length }}</p>
+        <p class="kpi-foot"><span class="kpi-period">written</span></p>
+    </div>
+</section>
+
+<div class="dash-grid">
+
+    <!-- 1-3. Account details, registration, last login -->
+    <section class="card">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-regular fa-id-card"></i></span>
+                <h2>Account Details</h2>
+            </div>
+        </div>
+        <dl class="detail-list detail-list-wide">
+            <div><dt>Full name</dt><dd>{{ user.name }}</dd></div>
+            <div><dt>Email</dt><dd><a href="mailto:{{ user.email }}" class="table-link">{{ user.email }}</a></dd></div>
+            <div>
+                <dt>Email verification</dt>
+                <dd>
+                    {% if user.email_verified %}
+                        <span class="review-status review-approved">Verified</span>
+                        <span class="table-muted">{{ user.email_verification.verified_at|npt(false) }}</span>
+                    {% else %}
+                        <span class="review-status review-pending">Not verified</span>
+                    {% endif %}
+                </dd>
+            </div>
+            <div><dt>Account ID</dt><dd class="summary-code">#{{ user.id }}</dd></div>
+            <div><dt>Role</dt><dd>{{ user.role|capitalize }}{% if user.artist_status not in (none, 'none') %} · artist application {{ user.artist_status }}{% endif %}</dd></div>
+            <div><dt>Location</dt><dd>{{ user.location or '—' }}</dd></div>
+            <div>
+                <dt>Registered</dt>
+                <dd>{% if state and state.registered_at %}{{ state.registered_at|npt }} NPT{% else %}Before registration dates were recorded{% endif %}</dd>
+            </div>
+            <div>
+                <dt>Last login</dt>
+                <dd>
+                    {% if state and state.last_login_at %}
+                        {{ state.last_login_at|npt }} NPT
+                        <span class="table-muted">({{ state.last_login_at|timeago }}{% if state.last_login_ip %}, {{ state.last_login_ip }}{% endif %})</span>
+                    {% else %}No login recorded yet{% endif %}
+                </dd>
+            </div>
+            <div><dt>Password</dt><dd class="table-muted"><i class="fa-solid fa-lock"></i> Stored securely hashed, never shown</dd></div>
+        </dl>
+    </section>
+
+    <!-- 9a. Admin actions -->
+    <aside class="card">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-solid fa-user-shield"></i></span>
+                <h2>Admin Actions</h2>
+            </div>
+        </div>
+
+        {% if is_self or protected %}
+            <p class="card-empty">Admin accounts can't be changed from the dashboard.</p>
+        {% elif account_status == 'deleted' %}
+            <p class="card-empty">This account's personal data was deleted {{ state.deleted_at|npt }}. Its orders are kept, anonymised.</p>
+        {% else %}
+            <div class="action-stack">
+                <!-- Edit details -->
+                <details class="action-disclosure" {% if request.args.get('edit') %}open{% endif %}>
+                    <summary class="btn btn-outline btn-block"><i class="fa-regular fa-pen-to-square"></i> Edit details</summary>
+                    <form method="POST" action="{{ url_for('admin_user_edit', user_id=user.id) }}" class="stack-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="field">
+                            <label for="edit-name">Full name</label>
+                            <input type="text" id="edit-name" name="name" maxlength="100" required value="{{ user.name }}">
+                        </div>
+                        <div class="field">
+                            <label for="edit-email">Email</label>
+                            <input type="email" id="edit-email" name="email" maxlength="120" required value="{{ user.email }}"
+                                   data-original="{{ user.email }}">
+                        </div>
+                        <label class="check-row" id="edit-verify-row" hidden>
+                            <input type="checkbox" name="send_verification" checked>
+                            Send a verification email to the new address
+                        </label>
+                        <div class="field">
+                            <label for="edit-location">Location</label>
+                            <input type="text" id="edit-location" name="location" maxlength="100" value="{{ user.location or '' }}">
+                        </div>
+                        <div class="field">
+                            <label for="edit-bio">Bio</label>
+                            <textarea id="edit-bio" name="bio" rows="2" maxlength="255">{{ user.bio or '' }}</textarea>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-block">Save details</button>
+                    </form>
+                </details>
+
+                <!-- Password and email -->
+                <form method="POST" action="{{ url_for('admin_user_password_reset', user_id=user.id) }}"
+                      data-confirm="Email {{ user.email }} a link to choose a new password?" onsubmit="return confirm(this.dataset.confirm);">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-outline btn-block" {{ 'disabled' if account_status == 'blocked' }}
+                            title="{{ 'Reactivate the account first' if account_status == 'blocked' else 'Emails a one-time link, valid for 1 hour' }}">
+                        <i class="fa-solid fa-key"></i> Send password reset email
+                    </button>
+                </form>
+
+                {% if not user.email_verified %}
+                    <div class="action-pair">
+                        <form method="POST" action="{{ url_for('admin_user_verification', user_id=user.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="action" value="send">
+                            <button type="submit" class="btn btn-outline btn-block"><i class="fa-regular fa-envelope"></i> Resend email</button>
+                        </form>
+                        <form method="POST" action="{{ url_for('admin_user_verification', user_id=user.id) }}"
+                              data-confirm="Mark {{ user.email }} as verified? Only do this if you confirmed the address with the customer." onsubmit="return confirm(this.dataset.confirm);">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="action" value="mark">
+                            <button type="submit" class="btn btn-outline btn-block"><i class="fa-solid fa-circle-check"></i> Mark verified</button>
+                        </form>
+                    </div>
+                {% endif %}
+
+                <form method="POST" action="{{ url_for('admin_user_sign_out', user_id=user.id) }}"
+                      data-confirm="Sign {{ user.name }} out on every device?" onsubmit="return confirm(this.dataset.confirm);">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-outline btn-block"><i class="fa-solid fa-right-from-bracket"></i> Sign out of all devices</button>
+                </form>
+
+                <div class="menu-sep"></div>
+
+                {% if account_status == 'blocked' %}
+                    <form method="POST" action="{{ url_for('admin_user_reactivate', user_id=user.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-primary btn-block"><i class="fa-solid fa-play"></i> Reactivate account</button>
+                    </form>
+                {% else %}
+                    <details class="action-disclosure">
+                        <summary class="btn btn-outline btn-block"><i class="fa-solid fa-ban"></i> Block account</summary>
+                        <form method="POST" action="{{ url_for('admin_user_block', user_id=user.id) }}" class="stack-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <div class="field">
+                                <label for="block-reason">Reason (kept on record)</label>
+                                <textarea id="block-reason" name="reason" rows="3" maxlength="500" required placeholder="e.g. Repeated payment fraud attempts"></textarea>
+                            </div>
+                            <p class="field-hint">They're signed out and can't log in.{{ ' Their artist products are hidden too.' if user.artist }}</p>
+                            <button type="submit" class="btn btn-primary btn-block">Block account</button>
+                        </form>
+                    </details>
+                {% endif %}
+
+                <div class="menu-sep"></div>
+
+                {% if state and state.deletion_requested_at %}
+                    <p class="field-hint"><strong>Deletion requested.</strong> Confirming removes their name, email, photo, wishlist, reviews and login history. Orders stay, anonymised. This can't be undone.</p>
+                    {% if user.artist %}
+                        <p class="field-hint">This user is an artist: suspend the artist instead, as their products and earnings must be kept.</p>
+                    {% else %}
+                        <form method="POST" action="{{ url_for('admin_user_deletion', user_id=user.id) }}" class="stack-form"
+                              onsubmit="return confirm('Permanently delete this customer\'s personal data?');">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="action" value="confirm">
+                            <div class="field">
+                                <label for="confirm-email">Type <span class="summary-code">{{ user.email }}</span> to confirm</label>
+                                <input type="text" id="confirm-email" name="confirm_email" autocomplete="off" required>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-block"><i class="fa-regular fa-trash-can"></i> Delete personal data</button>
+                        </form>
+                    {% endif %}
+                    <form method="POST" action="{{ url_for('admin_user_deletion', user_id=user.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="action" value="cancel">
+                        <button type="submit" class="btn btn-outline btn-block">Cancel deletion request</button>
+                    </form>
+                {% else %}
+                    <details class="action-disclosure">
+                        <summary class="btn btn-outline btn-block"><i class="fa-solid fa-user-xmark"></i> Record deletion request</summary>
+                        <form method="POST" action="{{ url_for('admin_user_deletion', user_id=user.id) }}" class="stack-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="action" value="request">
+                            <div class="field">
+                                <label for="deletion-reason">Who asked, and how</label>
+                                <textarea id="deletion-reason" name="reason" rows="3" maxlength="500" required placeholder="e.g. Customer emailed support on 6 Nov asking to close the account"></textarea>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-block">Record request</button>
+                        </form>
+                    </details>
+                {% endif %}
+            </div>
+        {% endif %}
+    </aside>
+
+    <!-- 4. Login history -->
+    <section class="card dash-full card-flush" id="logins">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-solid fa-right-to-bracket"></i></span>
+                <div>
+                    <h2>Login History</h2>
+                    <p class="card-sub">Every login attempt on this account, newest first. Times are Nepal time.</p>
+                </div>
+            </div>
+        </div>
+
+        <dl class="login-summary">
+            <div><dt>Successful logins</dt><dd>{{ login_summary.success }}</dd><span>last 30 days</span></div>
+            <div><dt>Wrong password</dt><dd>{{ login_summary.failed }}</dd><span>last 30 days</span></div>
+            <div><dt>Locked / blocked</dt><dd>{{ login_summary.blocked }}</dd><span>last 30 days</span></div>
+            <div><dt>New devices</dt><dd>{{ login_summary.new_devices }}</dd><span>last 30 days</span></div>
+            <div><dt>All attempts</dt><dd>{{ login_summary.total }}</dd><span>since tracking began</span></div>
+        </dl>
+
+        <div class="user-table-wrapper">
+            <table class="user-table">
+                <thead>
+                    <tr><th>Date &amp; time</th><th>Status</th><th>IP address</th><th>Device</th><th>Browser</th><th>OS</th><th>Session</th></tr>
+                </thead>
+                <tbody>
+                    {% for login in logins %}
+                        <tr>
+                            <td>
+                                {{ login.created_at|npt }}
+                                <span class="table-secondary">{{ login.created_at|timeago }}</span>
+                            </td>
+                            <td>
+                                <span class="review-status review-{{ login_pills.get(login.result, 'pending') }}">{{ result_labels.get(login.result, login.result) }}</span>
+                                {% if login.new_device %}<span class="review-note"><i class="fa-solid fa-circle-exclamation"></i> New device</span>{% endif %}
+                            </td>
+                            <td class="summary-code" title="{{ 'Masked after the retention period' if login.ip_masked else 'Full address, masked automatically later' }}">{{ shown_ip(login, full=true) }}</td>
+                            <td>{{ login.device_type or 'Unknown' }}</td>
+                            <td>{{ login.browser or 'Unknown' }}</td>
+                            <td>{{ login.os or 'Unknown' }}</td>
+                            <td class="table-secondary-cell">
+                                {% if login.session_ref %}
+                                    <span class="summary-code" title="Session reference (not the session cookie)">{{ login.session_ref[:8] }}</span>
+                                    <span class="table-secondary">
+                                        {% if login.logout_at %}
+                                            {{ {'signed_out': 'Signed out', 'admin_signout': 'Signed out by admin'}.get(login.logout_reason, 'Ended: blocked') }} {{ login.logout_at|npt }}
+                                        {% else %}No sign-out recorded{% endif %}
+                                    </span>
+                                {% else %}—{% endif %}
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="7" class="empty-users">No login attempts recorded yet. They appear here from the next login.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if login_summary.total > logins|length %}
+            <p class="card-foot-note">Showing the latest {{ logins|length }} of {{ login_summary.total }} attempts.</p>
+        {% endif %}
+
+        {% if security_events %}
+            <div class="card-subsection">
+                <h3>Security events</h3>
+                <ul class="feed">
+                    {% for event in security_events %}
+                        <li>
+                            <div class="feed-row">
+                                <span class="feed-icon"><i class="fa-solid {{ 'fa-triangle-exclamation' if event.severity != 'info' else 'fa-shield-halved' }}"></i></span>
+                                <span class="feed-text">
+                                    <strong>{{ event_kinds.get(event.kind, event.kind) }}{% if event.severity == 'critical' %} · needs review{% endif %}</strong>
+                                    {% if event.detail %}<span>{{ event.detail }}</span>{% endif %}
+                                </span>
+                                <time title="{{ event.created_at|npt }} NPT">{{ event.created_at|timeago }}</time>
+                            </div>
+                        </li>
+                    {% endfor %}
+                </ul>
+                <a href="{{ url_for('admin_security', view='events', email=user.email) }}" class="table-link">All security events for this user →</a>
+            </div>
+        {% endif %}
+    </section>
+
+    <!-- 5. Orders -->
+    <section class="card dash-full card-flush">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-solid fa-receipt"></i></span>
+                <h2>Order History</h2>
+                <span class="count-pill">{{ order_count }}</span>
+            </div>
+            {% if order_count %}
+                <a href="{{ url_for('payments.admin_orders', search=user.email) }}" class="btn btn-outline btn-sm">Open in Orders</a>
+            {% endif %}
+        </div>
+        <div class="user-table-wrapper">
+            <table class="user-table">
+                <thead>
+                    <tr><th>Order</th><th>Placed</th><th class="num">Items</th><th class="num">Total</th><th>Method</th><th>Order · Payment</th></tr>
+                </thead>
+                <tbody>
+                    {% for order in orders %}
+                        <tr>
+                            <td><a href="{{ url_for('payments.admin_order_detail', order_id=order.id) }}" class="order-link">SN-{{ order.id }}</a></td>
+                            <td class="table-secondary-cell">{{ order.created_at|npt }}</td>
+                            <td class="num">{{ order.item_count }}</td>
+                            <td class="num">{{ order.total_paisa|paisa }}</td>
+                            <td><span class="method-label">{{ order.method_label }}</span></td>
+                            <td>{{ fulfilment_pill(order) }} {{ payment_pill(order) }}</td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="6" class="empty-users">No orders yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- 6. Wishlist -->
+    <section class="card">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-regular fa-heart"></i></span>
+                <h2>Wishlist</h2>
+                <span class="count-pill">{{ wishlist|length }}</span>
+            </div>
+        </div>
+        {% if wishlist %}
+            <ul class="mini-products">
+                {% for item in wishlist %}
+                    <li>
+                        <a href="{{ url_for('admin_product_edit', sticker_id=item.sticker.id) }}">
+                            <img class="activity-thumb" src="{{ url_for('static', filename='uploads/' + item.sticker.image) }}" alt="">
+                            <span class="activity-text">
+                                <strong>{{ item.sticker.name }}</strong>
+                                <span>{{ item.sticker.price|rupees }}{% if not item.sticker.is_live %} · not in shop{% endif %}</span>
+                            </span>
+                        </a>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="card-empty">Nothing saved.</p>
+        {% endif %}
+    </section>
+
+    <!-- 7. Reviews -->
+    <section class="card">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-regular fa-star"></i></span>
+                <h2>Reviews</h2>
+                <span class="count-pill">{{ reviews|length }}</span>
+            </div>
+        </div>
+        <ul class="feed review-feed">
+            {% for review in reviews %}
+                <li class="{{ 'review-hidden' if review.hidden }}">
+                    <div class="review-row">
+                        <span class="review-stars" aria-label="{{ review.rating }} out of 5">
+                            {% for i in range(1, 6) %}<i class="fa-{{ 'solid' if i <= review.rating else 'regular' }} fa-star"></i>{% endfor %}
+                        </span>
+                        <time>{{ review.created_at|timeago }}</time>
+                    </div>
+                    <strong>{{ review.sticker.name }}</strong>
+                    {% if review.hidden %}<span class="card-sub">Hidden from the shop</span>{% endif %}
+                    {% if review.comment %}<p>{{ review.comment }}</p>{% endif %}
+                    <form method="POST" action="{{ url_for('admin_review_visibility', review_id=review.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="link-btn plain-btn">{{ 'Show again' if review.hidden else 'Hide review' }}</button>
+                    </form>
+                </li>
+            {% else %}
+                <li class="card-empty">No reviews written.</li>
+            {% endfor %}
+        </ul>
+    </section>
+
+    <!-- 8. Account activity -->
+    <section class="card">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-solid fa-clock-rotate-left"></i></span>
+                <div>
+                    <h2>Account Activity</h2>
+                    <p class="card-sub">Account changes, orders and reviews. Logins are listed above.</p>
+                </div>
+            </div>
+        </div>
+        <ul class="feed">
+            {% for item in activity %}
+                {% set row %}
+                    <span class="feed-icon"><i class="fa-solid {{ item.icon }}"></i></span>
+                    <span class="feed-text">
+                        <strong>{{ item.title }}</strong>
+                        {% if item.detail or item.by %}
+                            <span>{{ item.detail or '' }}{% if item.by %}{{ ' · ' if item.detail }}by {{ item.by }}{% endif %}</span>
+                        {% endif %}
+                    </span>
+                    <time title="{{ item.at|npt }} NPT">{{ item.at|timeago }}</time>
+                {% endset %}
+                <li>
+                    {% if item.url %}
+                        <a href="{{ item.url }}">{{ row }}</a>
+                    {% else %}
+                        <div class="feed-row">{{ row }}</div>
+                    {% endif %}
+                </li>
+            {% else %}
+                <li class="card-empty">No activity recorded yet.</li>
+            {% endfor %}
+        </ul>
+    </section>
+
+    <!-- 9b. Admin notes -->
+    <section class="card" id="notes">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-regular fa-note-sticky"></i></span>
+                <div>
+                    <h2>Admin Notes</h2>
+                    <p class="card-sub">Private to admins. The customer never sees these.</p>
+                </div>
+            </div>
+        </div>
+        <form method="POST" action="{{ url_for('admin_user_note', user_id=user.id) }}" class="note-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="note-body" class="visually-hidden">New note</label>
+            <textarea id="note-body" name="body" rows="2" maxlength="2000" required placeholder="Add a note, e.g. called about a missing parcel"></textarea>
+            <button type="submit" class="btn btn-primary btn-sm">Add note</button>
+        </form>
+        <ul class="notes">
+            {% for note in notes %}
+                <li>
+                    <p>{{ note.body }}</p>
+                    <div class="note-meta">
+                        <span>{{ note.admin.name if note.admin else 'Admin' }} · {{ note.created_at|npt }}</span>
+                        <form method="POST" action="{{ url_for('admin_user_note_delete', user_id=user.id, note_id=note.id) }}"
+                              onsubmit="return confirm('Delete this note?');">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="link-btn plain-btn">Delete</button>
+                        </form>
+                    </div>
+                </li>
+            {% else %}
+                <li class="card-empty">No notes yet.</li>
+            {% endfor %}
+        </ul>
+    </section>
+
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Offer the verification email only when the address is being changed
+(function () {
+    var email = document.getElementById('edit-email');
+    var row = document.getElementById('edit-verify-row');
+    if (!email || !row) return;
+    email.addEventListener('input', function () {
+        row.hidden = email.value.trim().toLowerCase() === email.dataset.original.toLowerCase();
+    });
+})();
+</script>
+{% endblock %}

@@ -1,3 +1,9 @@
+// Forms carry a CSRF token; fetch() calls send it as a header
+function csrfToken(form) {
+  const input = form && form.querySelector('input[name="csrf_token"]');
+  return input ? input.value : '';
+}
+
 // Lets CSS hide lazy images until they load; without JS they show normally.
 document.documentElement.classList.add('js');
 
@@ -90,7 +96,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const response = await fetch(form.action, {
         method: 'POST',
-        headers: { 'X-Requested-With': 'fetch', Accept: 'application/json' },
+        headers: { 'X-Requested-With': 'fetch', Accept: 'application/json', 'X-CSRFToken': csrfToken(form) },
         credentials: 'same-origin',
       });
 
@@ -292,7 +298,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const response = await fetch(form.action, {
         method: 'POST',
-        headers: { 'X-Requested-With': 'fetch', Accept: 'application/json' },
+        headers: { 'X-Requested-With': 'fetch', Accept: 'application/json', 'X-CSRFToken': csrfToken(form) },
         credentials: 'same-origin',
       });
 
@@ -544,7 +550,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
 document.addEventListener("DOMContentLoaded", function () {
 
-    const tabButtons = document.querySelectorAll(".settings-link");
+    // Only the tab buttons: other sidebar links (like Contact us) just navigate
+    const tabButtons = document.querySelectorAll(".settings-link[data-tab]");
     const sections = document.querySelectorAll(".settings-content section");
 
     tabButtons.forEach(button => {

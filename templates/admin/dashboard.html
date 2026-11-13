@@ -1,199 +1,321 @@
+{% extends "admin/base.html" %}
+{% from "components/order_status.html" import payment_pill, fulfilment_pill %}
 
-{% extends "base.html" %}
+{# Card header with an optional legend and a small export button #}
+{% macro card_head(title, subtitle, icon, export=None, legend=[]) -%}
+    <div class="card-head">
+        <div class="card-title">
+            <span class="card-icon"><i class="fa-solid {{ icon }}"></i></span>
+            <div>
+                <h2>{{ title }}</h2>
+                {% if subtitle %}<p class="card-sub">{{ subtitle }}</p>{% endif %}
+            </div>
+        </div>
+        <div class="card-tools">
+            {% if legend %}
+                <ul class="chart-legend">
+                    {% for label, color in legend %}
+                        <li><span class="swatch bg-{{ color }}"></span> {{ label }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+            {% if export %}
+                <a href="{{ url_for('admin_dashboard_export', chart=export, **period_args) }}" class="icon-btn export-btn"
+                   title="Export as CSV" aria-label="Export {{ title }} as CSV">
+                    <i class="fa-solid fa-download"></i>
+                </a>
+            {% endif %}
+        </div>
+    </div>
+{%- endmacro %}
 
-{% block title %}Admin Dashboard | StickerNest{% endblock %}
+{# Bars over time, with hover values and a table view #}
+{% macro column_chart(chart) -%}
+    {% if chart.empty %}
+        <p class="card-empty chart-empty">Nothing in this period.</p>
+    {% else %}
+        <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" class="chart-svg" role="img" aria-label="Chart. Exact figures are in the table below.">
+            {% for tick in chart.ticks %}
+                <line x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ tick.y }}" y2="{{ tick.y }}" class="{{ 'chart-axis' if loop.first else 'chart-grid' }}"/>
+                <text x="{{ chart.left - 8 }}" y="{{ tick.y + 4 }}" class="chart-tick" text-anchor="end">{{ tick.label }}</text>
+            {% endfor %}
+            {% for bar in chart.bars if bar.h > 0 %}
+                <rect x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.w }}" height="{{ bar.h }}" rx="{{ 3 if bar.w > 8 else 1 }}" class="bar fill-{{ bar.color }}">
+                    <title>{{ bar.title }}</title>
+                </rect>
+            {% endfor %}
+            {% for label in chart.axis %}
+                <text x="{{ label.x }}" y="{{ chart.height - 8 }}" class="chart-tick" text-anchor="middle">{{ label.text }}</text>
+            {% endfor %}
+        </svg>
+    {% endif %}
+    <details class="chart-table">
+        <summary>Show as table</summary>
+        <table class="user-table">
+            <thead><tr><th></th>{% for row in chart.table.rows %}<th class="num">{{ row.label }}</th>{% endfor %}</tr></thead>
+            <tbody>
+                {% for label in chart.table.labels %}
+                    {% set i = loop.index0 %}
+                    <tr>
+                        <td>{{ label }}</td>
+                        {% for row in chart.table.rows %}
+                            <td class="num">{{ row['values'][i]|paisa if chart.table.money else '{:,}'.format(row['values'][i]) }}</td>
+                        {% endfor %}
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </details>
+{%- endmacro %}
+
+{# Ring chart with its values listed beside it #}
+{% macro donut_chart(data, unit, center_label) -%}
+    {% if not data.total %}
+        <p class="card-empty chart-empty">Nothing in this period.</p>
+    {% else %}
+        <div class="donut-row">
+            <svg viewBox="0 0 140 140" class="donut" role="img"
+                 aria-label="{% for item in data['items'] %}{{ item.name }} {{ item.percent }}%{{ ', ' if not loop.last }}{% endfor %}">
+                <circle cx="70" cy="70" r="{{ data.radius }}" class="donut-track"/>
+                {% for item in data['items'] %}
+                    <circle cx="70" cy="70" r="{{ data.radius }}" class="donut-slice stroke-{{ item.color }}"
+                            stroke-dasharray="{{ item.dash }}" stroke-dashoffset="{{ item.offset }}" transform="rotate(-90 70 70)">
+                        <title>{{ item.name }}: {{ item.value }} {{ unit }} ({{ item.percent }}%)</title>
+                    </circle>
+                {% endfor %}
+                <text x="70" y="68" text-anchor="middle" class="donut-value">{{ '{:,}'.format(data.total) }}</text>
+                <text x="70" y="86" text-anchor="middle" class="donut-label">{{ center_label }}</text>
+            </svg>
+            <ul class="donut-legend">
+                {% for item in data['items'] %}
+                    <li>
+                        <span class="swatch bg-{{ item.color }}"></span>
+                        <span class="legend-name">{{ item.name }}</span>
+                        <strong>{{ '{:,}'.format(item.value) }} {{ unit }}</strong>
+                        <span class="legend-pct">{{ item.percent }}%</span>
+                    </li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+{%- endmacro %}
+
+{% block title %}Overview | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}<span>Overview</span>{% endblock %}
+{% block page_title %}Overview{% endblock %}
+{% block page_subtitle %}{{ period_label }}{% endblock %}
 
 {% block content %}
+{% set t = report.totals %}
 
-<div class="admin-dashboard">
+<!-- Period -->
+<form method="GET" action="{{ url_for('admin_dashboard') }}" class="period-bar">
+    <nav class="segmented" aria-label="Period">
+        {% for value, label in periods.items() if value != 'custom' %}
+            <a href="{{ url_for('admin_dashboard', period=value) }}" class="{{ 'active' if period == value }}"
+               {% if period == value %}aria-current="true"{% endif %}>{{ label|replace('Last ', '') }}</a>
+        {% endfor %}
+    </nav>
+    <input type="hidden" name="period" value="custom">
+    <label class="date-filter">From <input type="date" name="from" value="{{ custom_from }}" required></label>
+    <label class="date-filter">To <input type="date" name="to" value="{{ custom_to }}" required></label>
+    <button type="submit" class="btn {{ 'btn-primary' if period == 'custom' else 'btn-outline' }} btn-sm">Apply</button>
+</form>
 
-    <!-- Dashboard Header -->
-    <header class="admin-header">
-        <div>
-            <span class="admin-eyebrow">STICKERNEST ADMINISTRATION</span>
-            <h1>Admin Dashboard</h1>
-            <p>Manage your StickerNest marketplace.</p>
-        </div>
-    </header>
-
-    <!-- Review queue alert -->
-    {% if pending_stickers %}
-        <a href="{{ url_for('admin_stickers', status='pending') }}" class="review-alert">
-            <span class="review-alert-icon"><i class="fa-solid fa-hourglass-half"></i></span>
-            <span class="review-alert-text">
-                <strong>{{ pending_stickers }} {{ 'sticker is' if pending_stickers == 1 else 'stickers are' }} waiting for review</strong>
-                <span>Approve them and set their prices to put them in the shop.</span>
-            </span>
-            <span class="review-alert-cta">Review now →</span>
-        </a>
-    {% endif %}
-
-    <!-- Overview Statistics -->
-    <section class="admin-overview">
-        <div class="section-heading">
-            <div>
-                <h2>Overview</h2>
-                <p>Your marketplace at a glance.</p>
-            </div>
-        </div>
-
-        <div class="admin-stats">
-
-            <div class="stat-card">
-                <div class="stat-top">
-                    <span class="stat-label">Total Users</span>
-                    <span class="stat-icon">♙</span>
+<!-- Headline figures against the previous period of the same length -->
+<div class="trend-grid">
+    {% for k in report.kpis %}
+        <section class="trend-card trend-{{ k.color }}">
+            <div class="trend-top">
+                <div>
+                    <p class="trend-label">{{ k.label }}</p>
+                    <p class="trend-value">{{ k.value|paisa if k.kind == 'money' else '{:,}'.format(k.value) }}</p>
                 </div>
-                <p class="stat-number">{{ total_users }}</p>
-                <span class="stat-description">Registered accounts</span>
+                <span class="trend-icon"><i class="fa-solid {{ k.icon }}"></i></span>
             </div>
+            <p class="trend-change">
+                {% if k.change is none %}
+                    <span class="trend-flat">No earlier data</span>
+                {% else %}
+                    <span class="{{ 'trend-up' if k.change > 0 else 'trend-down' if k.change < 0 else 'trend-flat' }}">
+                        <i class="fa-solid {{ 'fa-arrow-trend-up' if k.change > 0 else 'fa-arrow-trend-down' if k.change < 0 else 'fa-minus' }}"></i>
+                        {{ '+' if k.change > 0 }}{{ '%g'|format(k.change) }}%
+                    </span>
+                    vs previous period
+                {% endif %}
+            </p>
+            <svg class="trend-spark" viewBox="0 0 {{ k.spark.width }} {{ k.spark.height }}" preserveAspectRatio="none" aria-hidden="true">
+                <path d="{{ k.spark.area }}" class="trend-spark-area"/>
+                <path d="{{ k.spark.line }}" class="trend-spark-line"/>
+            </svg>
+        </section>
+    {% endfor %}
+</div>
 
-            <div class="stat-card">
-                <div class="stat-top">
-                    <span class="stat-label">Total Artists</span>
-                    <span class="stat-icon">✿</span>
-                </div>
-                <p class="stat-number">{{ total_artists }}</p>
-                <span class="stat-description">Marketplace artists</span>
-            </div>
+<div class="analytics-grid">
 
-            <div class="stat-card">
-                <div class="stat-top">
-                    <span class="stat-label">Total Stickers</span>
-                    <span class="stat-icon">▧</span>
-                </div>
-                <p class="stat-number">{{ total_stickers }}</p>
-                <span class="stat-description">Live in the shop{% if pending_stickers %} · {{ pending_stickers }} pending{% endif %}</span>
-            </div>
-
-            <div class="stat-card">
-                <div class="stat-top">
-                    <span class="stat-label">Total Purchases</span>
-                    <span class="stat-icon">▤</span>
-                </div>
-                <p class="stat-number">{{ total_purchases }}</p>
-                <span class="stat-description">Completed orders</span>
-            </div>
-
-        </div>
+    <!-- Revenue -->
+    <section class="card analytics-wide">
+        {{ card_head('Revenue', none, 'fa-chart-column', 'revenue',
+                     [('Gross sales', 'c1'), ('Platform commission', 'c2')]) }}
+        <p class="revenue-totals">
+            <strong>{{ t.gross|paisa }}</strong> gross sales
+            <span>· <strong>{{ t.platform|paisa }}</strong> platform commission</span>
+            <span>· <strong>{{ t.artist|paisa }}</strong> to artists</span>
+        </p>
+        {{ column_chart(report.revenue_chart) }}
     </section>
 
-    <!-- Marketplace Management -->
-    <section class="admin-management">
-
-        <div class="section-heading">
-            <div>
-                <h2>Marketplace Management</h2>
-                <p>Manage the people and products on your platform.</p>
-            </div>
-        </div>
-
-        <div class="management-grid">
-
-            <!-- User Management -->
-            <a href="{{ url_for('admin_users') }}" class="management-card">
-               <div class="management-icon">♙</div>
-                <h3>User Management</h3>
-                <p>View registered customers and manage user accounts.</p>
-                <span class="management-link">Manage Users <span>→</span></span>
-            </a>
-
-            <!-- Artist Management -->
-            <a href="{{ url_for('admin_artists') }}" class="management-card">
-                <div class="management-icon">✿</div>
-                <h3>Artist Management</h3>
-                <p>Monitor artist accounts and manage marketplace creators.</p>
-                <span class="management-link">Manage Artists <span>→</span></span>
-            </a>
-
-            <!-- Sticker Management -->
-            <a href="{{ url_for('admin_stickers') }}" class="management-card">
-                <div class="management-icon">▧</div>
-                <h3>Sticker Management</h3>
-                <p>Approve new stickers, set prices and manage the catalogue.</p>
-                <span class="management-link">Manage Stickers <span>→</span></span>
-            </a>
-
-            <!-- Order Management -->
-            <a href="{{ url_for('payments.admin_orders') }}" class="management-card">
-                <div class="management-icon">▤</div>
-                <h3>Order Management</h3>
-                <p>Monitor customer orders and reconcile Khalti and eSewa payments.</p>
-                <span class="management-link">Manage Orders <span>→</span></span>
-            </a>
-
-        </div>
+    <!-- Orders -->
+    <section class="card">
+        {{ card_head('Orders', t.orders ~ ' placed · ' ~ t.paid_orders ~ ' paid', 'fa-receipt', 'orders',
+                     [('Placed', 'c1'), ('Paid', 'c3')]) }}
+        {{ column_chart(report.orders_chart) }}
     </section>
 
-    <!-- Recent Activity -->
-    <section class="admin-activity">
+    <!-- Order status -->
+    <section class="card">
+        {{ card_head('Order Status', none, 'fa-truck-fast', 'order-status') }}
+        {{ donut_chart(report.order_status, '', 'orders') }}
+    </section>
 
-        <div class="section-heading">
-            <div>
-                <h2>Recent Activity</h2>
-                <p>The newest accounts and stickers on StickerNest.</p>
-            </div>
-        </div>
-
-        <div class="activity-grid">
-
-            <div class="activity-panel">
-                <div class="activity-panel-head">
-                    <h3>Newest Users</h3>
-                    <a href="{{ url_for('admin_users') }}">View all</a>
+    <!-- Payment success / failure -->
+    <section class="card">
+        {{ card_head('Payment Success', ('%g%% of completed payments succeeded'|format(t.success_rate)) if t.success_rate is not none else 'No completed payments yet', 'fa-credit-card', 'payments') }}
+        {% for row in report.payments %}
+            <div class="pay-row">
+                <div class="hbar-text">
+                    <strong>{{ row.name }}</strong>
+                    <span>{{ row.total }} {{ 'order' if row.total == 1 else 'orders' }}{% if row.success_rate is not none %} · {{ '%g'|format(row.success_rate) }}% succeeded{% endif %}</span>
                 </div>
+                {% if row.total %}
+                    <div class="segbar">
+                        {% for seg in row.segments if seg.count %}
+                            <span class="seg st-{{ seg.key }}" style="flex-grow: {{ seg.count }}" title="{{ seg.label }}: {{ seg.count }} ({{ seg.pct }}%)"></span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <div class="segbar segbar-empty"></div>
+                {% endif %}
+            </div>
+        {% endfor %}
+        <ul class="segbar-legend compact">
+            {% for key, label in [('paid', 'Paid'), ('refunded', 'Refunded'), ('pending', 'Unpaid'), ('failed', 'Failed')] %}
+                <li><span class="swatch st-{{ key }}"></span><span class="legend-name">{{ label }}</span></li>
+            {% endfor %}
+        </ul>
+    </section>
 
-                <ul class="activity-list">
-                    {% for user in recent_users %}
-                    <li>
-                        <span class="activity-avatar">{{ user.name[0]|upper }}</span>
-                        <div class="activity-text">
-                            <strong>{{ user.name }}</strong>
-                            <span>{{ user.email }}</span>
-                        </div>
-                        <span class="role-label role-{{ user.role }}">{{ user.role|capitalize }}</span>
-                    </li>
+    <!-- Category popularity -->
+    <section class="card">
+        {{ card_head('Sales by Category', none, 'fa-tags', 'categories') }}
+        {{ donut_chart(report.categories, 'sold', 'units') }}
+    </section>
+
+    <!-- Artist performance -->
+    <section class="card">
+        {{ card_head('Artist Performance', none, 'fa-palette', 'artists',
+                     [('Gross', 'c1'), ('Artist share', 'c3')]) }}
+        {% for row in report.artists %}
+            <div class="hbar">
+                <div class="hbar-text">
+                    {% if row.artist_id %}<a href="{{ url_for('admin_artist_detail', artist_id=row.artist_id) }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}
+                    <span>{{ row.gross|paisa }} · {{ row.units }} sold</span>
+                </div>
+                <div class="hbar-track" title="{{ row.name }}: gross {{ row.gross|paisa }}, artist {{ row.artist|paisa }}">
+                    <span class="hbar-fill bg-c1" style="width: {{ row.pct }}%">
+                        <span class="hbar-fill bg-c3" style="width: {{ row.share_pct }}%"></span>
+                    </span>
+                </div>
+            </div>
+        {% else %}
+            <p class="card-empty chart-empty">No sales in this period.</p>
+        {% endfor %}
+    </section>
+
+    <!-- Most purchased products -->
+    <section class="card">
+        {{ card_head('Top Products', none, 'fa-trophy', 'products') }}
+        {% for row in report.products %}
+            <div class="hbar">
+                <div class="hbar-text">
+                    <span class="hbar-rank">{{ loop.index }}</span>
+                    {% if row.sticker_id %}<a href="{{ url_for('admin_product_edit', sticker_id=row.sticker_id) }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}
+                    <span>{{ row.units }} sold · {{ row.gross|paisa }}</span>
+                </div>
+                <div class="hbar-track"><span class="hbar-fill bg-c1" style="width: {{ row.pct }}%"></span></div>
+            </div>
+        {% else %}
+            <p class="card-empty chart-empty">No sales in this period.</p>
+        {% endfor %}
+    </section>
+
+    <!-- Wishlist versus purchases -->
+    <section class="card">
+        {{ card_head('Wishlist vs Purchases', 'Saves are all-time', 'fa-heart', 'wishlist',
+                     [('Saved', 'c5'), ('Bought', 'c1')]) }}
+        {% for row in report.wishlist %}
+            <div class="hbar">
+                <div class="hbar-text">{{ row.name }}<span>{{ row.saves }} saved · {{ row.bought }} bought</span></div>
+                <div class="hbar-pair">
+                    <div class="hbar-track thin"><span class="hbar-fill bg-c5" style="width: {{ row.saves_pct }}%"></span></div>
+                    <div class="hbar-track thin"><span class="hbar-fill bg-c1" style="width: {{ row.bought_pct }}%"></span></div>
+                </div>
+            </div>
+        {% else %}
+            <p class="card-empty chart-empty">No saves or sales yet.</p>
+        {% endfor %}
+    </section>
+
+    <!-- New customers -->
+    <section class="card">
+        {{ card_head('New Customers', t.new_customers ~ ' first-time buyers', 'fa-user-plus', 'customers') }}
+        {{ column_chart(report.customers_chart) }}
+    </section>
+
+    <!-- Registrations -->
+    <section class="card">
+        {{ card_head('Registrations', t.registrations ~ ' new accounts', 'fa-user-check', 'registrations') }}
+        {{ column_chart(report.registrations_chart) }}
+    </section>
+
+    <!-- Studio -->
+    <section class="card">
+        {{ card_head('Customization Studio', t.designs ~ ' designs by ' ~ t.designers ~ (' person' if t.designers == 1 else ' people'), 'fa-wand-magic-sparkles', 'studio') }}
+        {{ column_chart(report.studio_chart) }}
+    </section>
+
+    <!-- Recent transactions -->
+    <section class="card analytics-wide card-flush">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-solid fa-clock-rotate-left"></i></span>
+                <h2>Recent Transactions</h2>
+            </div>
+            <a href="{{ url_for('payments.admin_orders') }}" class="btn btn-outline btn-sm">View all</a>
+        </div>
+        <div class="user-table-wrapper">
+            <table class="user-table">
+                <thead>
+                    <tr><th>Order</th><th>Buyer</th><th>Placed</th><th class="num">Total</th><th>Order · Payment</th></tr>
+                </thead>
+                <tbody>
+                    {% for order in recent_orders %}
+                        <tr>
+                            <td><a href="{{ url_for('payments.admin_order_detail', order_id=order.id) }}" class="order-link">SN-{{ order.id }}</a></td>
+                            <td>{{ order.user.name }}</td>
+                            <td class="table-secondary-cell">{{ order.created_at|timeago }}</td>
+                            <td class="num"><strong>{{ order.total_paisa|paisa }}</strong></td>
+                            <td>{{ fulfilment_pill(order) }} {{ payment_pill(order) }}</td>
+                        </tr>
                     {% else %}
-                    <li class="activity-empty">No users yet.</li>
+                        <tr><td colspan="5" class="empty-users">No orders yet.</td></tr>
                     {% endfor %}
-                </ul>
-            </div>
-
-            <div class="activity-panel">
-                <div class="activity-panel-head">
-                    <h3>Newest Stickers</h3>
-                    <a href="{{ url_for('admin_stickers') }}">View all</a>
-                </div>
-
-                <ul class="activity-list">
-                    {% for sticker in recent_stickers %}
-                    <li>
-                        <img class="activity-thumb"
-                             src="{{ url_for('static', filename='uploads/' + sticker.image) }}"
-                             alt="{{ sticker.name }}">
-                        <div class="activity-text">
-                            <a href="{{ url_for('sticker_detail', sticker_id=sticker.id) }}"><strong>{{ sticker.name }}</strong></a>
-                            <span>by {{ sticker.artist.display_name }}</span>
-                        </div>
-                        {% if sticker.is_live %}
-                            <span class="activity-price">{{ sticker.price|rupees }}</span>
-                        {% else %}
-                            <span class="review-status review-{{ sticker.status }}">{{ sticker.status|capitalize }}</span>
-                        {% endif %}
-                    </li>
-                    {% else %}
-                    <li class="activity-empty">No stickers yet.</li>
-                    {% endfor %}
-                </ul>
-            </div>
-
+                </tbody>
+            </table>
         </div>
     </section>
-
-    <!-- Footer -->
-    <footer class="admin-footer">
-        <p>StickerNest Administration · Manage your creative marketplace.</p>
-    </footer>
 
 </div>
 

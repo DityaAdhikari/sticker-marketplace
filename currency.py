@@ -9,7 +9,7 @@ and the React studio show amounts the same way.
     1250000    -> Rs. 12,50,000   (Nepali lakh grouping)
 """
 
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 
 def group_digits(digits):
@@ -45,6 +45,13 @@ def format_rupees(amount):
     if amount is None:
         return ""
 
-    # Via str so a float like 1249.5 isn't skewed by binary rounding
-    paisa = (Decimal(str(amount)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    # Via str so a float like 1249.5 isn't skewed by binary rounding.
+    # A missing template value (Jinja Undefined renders as "") or NaN shows
+    # nothing rather than breaking the whole page.
+    try:
+        paisa = (Decimal(str(amount)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        return ""
+    if not paisa.is_finite():
+        return ""
     return format_paisa(paisa)

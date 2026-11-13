@@ -36,6 +36,7 @@
                 <form method="POST"
                       action="{{ url_for('payments.update_cart', item_id=line.item.id) }}"
                       class="cart-qty">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <label class="visually-hidden" for="qty-{{ line.item.id }}">Quantity</label>
                     <input type="number"
                            id="qty-{{ line.item.id }}"
@@ -51,6 +52,7 @@
 
                 <form method="POST"
                       action="{{ url_for('payments.remove_from_cart', item_id=line.item.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="cart-remove" aria-label="Remove {{ sticker.name }}">
                         <i class="fa-solid fa-xmark"></i>
                     </button>

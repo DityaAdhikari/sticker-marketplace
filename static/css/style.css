@@ -218,6 +218,63 @@ a {
     margin: 0;
 }
 
+/* Artist application card on the profile */
+.artist-apply {
+    max-width: 520px;
+    margin-top: 16px;
+    padding: 14px 16px;
+    border: 1px solid var(--surface-alt);
+    border-radius: 14px;
+    background: var(--surface);
+}
+
+.artist-apply summary {
+    cursor: pointer;
+}
+
+.artist-apply p {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.artist-apply-alert {
+    border-color: var(--accent);
+}
+
+.artist-apply-form {
+    display: grid;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.artist-apply-form label {
+    display: grid;
+    gap: 4px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.artist-apply-form small {
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.artist-apply-form textarea,
+.artist-apply-form input {
+    padding: 9px 12px;
+    border: 1px solid var(--surface-alt);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-weight: 400;
+}
+
+.artist-apply-form button {
+    justify-self: start;
+}
+
 /* Tabs */
 
 .profile-tabs {
@@ -892,6 +949,14 @@ select:focus {
     background: #C98F70;
     color: #493326;
     font-weight: 650;
+}
+
+/* Contact sits below the tabs: it opens the contact page, not a tab */
+.settings-link-help {
+    margin-top: 10px;
+    padding-top: 18px;
+    border-top: 1px solid #E8D9CB;
+    border-radius: 0 0 11px 11px;
 }
 
 /* Content area */

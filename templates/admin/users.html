@@ -1,119 +1,125 @@
+{% extends "admin/base.html" %}
 
-{% extends "base.html" %}
+{% set tabs = [("all", "All users"), ("active", "Active"), ("blocked", "Blocked"), ("deletion", "Deletion requests"), ("deleted", "Deleted")] %}
 
-{% block title %}User Management | StickerNest{% endblock %}
+{% block title %}Users | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}<span>Users</span>{% endblock %}
+
+{% block page_title %}Users{% endblock %}
 
 {% block content %}
 
-<div class="admin-dashboard">
-
-    <header class="admin-header">
-        <span class="admin-eyebrow">STICKERNEST ADMINISTRATION</span>
-        <h1>User Management</h1>
-        <p>View and monitor registered StickerNest accounts.</p>
-    </header>
-
-    <section class="admin-overview">
-
-        <div class="user-heading">
-            <div>
-                <h2>Registered Users</h2>
-                <p>{{ users|length }} matching accounts</p>
-            </div>
-        </div>
-
-        <!-- Search and Filter -->
-        <form method="GET"
-              action="{{ url_for('admin_users') }}"
-              class="user-filter-form">
-
-            <input
-                type="text"
-                name="search"
-                placeholder="Search by name or email..."
-                value="{{ search }}"
-            >
-
-            <select name="role">
-                <option value="">All Roles</option>
-
-                <option value="customer"
-                    {% if selected_role == "customer" %}selected{% endif %}>
-                    Customers
-                </option>
-
-                <option value="artist"
-                    {% if selected_role == "artist" %}selected{% endif %}>
-                    Artists
-                </option>
-
-                <option value="admin"
-                    {% if selected_role == "admin" %}selected{% endif %}>
-                    Admins
-                </option>
-            </select>
-
-            <button type="submit">Apply Filters</button>
-
-            <a href="{{ url_for('admin_users') }}"
-               class="clear-filter">
-                Clear
+    <nav class="tabs-underline" aria-label="Account status">
+        {% for value, label in tabs %}
+            <a href="{{ url_for('admin_users', **dict(params, tab=value, page=None)) }}"
+               class="{{ 'active' if tab == value }}" {% if tab == value %}aria-current="page"{% endif %}>
+                {{ label }}
+                <span class="tab-count">{{ counts[value] }}</span>
             </a>
+        {% endfor %}
+    </nav>
 
-        </form>
-
-        <!-- User Table -->
-        <div class="user-table-wrapper">
-
-            <table class="user-table">
-
-                <thead>
-                    <tr>
-                        <th>ID</th>
-                        <th>Name</th>
-                        <th>Email</th>
-                        <th>Role</th>
-                        <th>Artist Status</th>
-                    </tr>
-                </thead>
-
-                <tbody>
-
-                    {% for user in users %}
-                    <tr>
-                        <td>{{ user.id }}</td>
-                        <td>{{ user.name }}</td>
-                        <td>{{ user.email }}</td>
-                        <td>
-                            <span class="role-label role-{{ user.role }}">
-                                {{ user.role|capitalize }}
-                            </span>
-                        </td>
-                        <td>{{ user.artist_status|capitalize }}</td>
-                    </tr>
-
-                    {% else %}
-                    <tr>
-                        <td colspan="5" class="empty-users">
-                            No matching users found.
-                        </td>
-                    </tr>
-                    {% endfor %}
-
-                </tbody>
-
-            </table>
-
+    <form method="GET" action="{{ url_for('admin_users') }}" class="filter-bar">
+        <input type="hidden" name="tab" value="{{ tab }}">
+        <label class="search-field">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="search" name="search" value="{{ search }}" placeholder="Search name or email" aria-label="Search name or email">
+        </label>
+        <select name="role" aria-label="Role" onchange="this.form.submit()">
+            <option value="">All roles</option>
+            {% for value, label in [("customer", "Customers"), ("artist", "Artists"), ("admin", "Admins")] %}
+                <option value="{{ value }}" {{ 'selected' if selected_role == value }}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="visually-hidden">Search</button>
+        <div class="filter-bar-end">
+            <span class="result-count">{{ pagination.total }} {{ 'account' if pagination.total == 1 else 'accounts' }}</span>
+            {% if search or selected_role %}
+                <a href="{{ url_for('admin_users', tab=tab) }}" class="btn btn-outline"><i class="fa-solid fa-xmark"></i> Clear filters</a>
+            {% endif %}
         </div>
+    </form>
 
-    </section>
+    <div class="user-table-wrapper">
+        <table class="user-table">
+            <thead>
+                <tr>
+                    <th>User</th>
+                    <th>Role</th>
+                    <th>Registered</th>
+                    <th>Last login</th>
+                    <th class="num">Orders</th>
+                    <th class="num">Total spending</th>
+                    <th>Status</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for user in users %}
+                    {% set state = user.account_state %}
+                    {% set paid, total, spent = stats.get(user.id, (0, 0, 0)) %}
+                    <tr>
+                        <td>
+                            <a href="{{ url_for('admin_user_detail', user_id=user.id) }}" class="table-identity">
+                                {% if user.profile_image %}
+                                    <img class="activity-avatar" src="{{ url_for('static', filename='uploads/' + user.profile_image) }}" alt="">
+                                {% else %}
+                                    <span class="activity-avatar">{{ user.name[0]|upper }}</span>
+                                {% endif %}
+                                <span class="activity-text">
+                                    <strong>{{ user.name }}</strong>
+                                    <span>{{ user.email }}</span>
+                                </span>
+                            </a>
+                        </td>
+                        <td><span class="role-label role-{{ user.role }}">{{ user.role|capitalize }}</span></td>
+                        <td class="table-secondary-cell">
+                            {% if state and state.registered_at %}{{ state.registered_at|npt(false) }}{% else %}<span title="Registered before dates were recorded">—</span>{% endif %}
+                        </td>
+                        <td class="table-secondary-cell">
+                            {% if state and state.last_login_at %}
+                                <span title="{{ state.last_login_at|npt }} NPT">{{ state.last_login_at|timeago }}</span>
+                            {% else %}<span title="No login recorded yet">—</span>{% endif %}
+                        </td>
+                        <td class="num">{{ paid }}{% if total > paid %} <span class="table-muted">/ {{ total }}</span>{% endif %}</td>
+                        <td class="num">{{ spent|paisa }}</td>
+                        <td>
+                            {% if state and state.deleted_at %}
+                                <span class="review-status review-rejected">Deleted</span>
+                            {% elif state and state.blocked %}
+                                <span class="review-status review-rejected">Blocked</span>
+                            {% else %}
+                                <span class="review-status review-approved">Active</span>
+                            {% endif %}
+                            {% if state and state.deletion_requested_at and not state.deleted_at %}
+                                <span class="review-note">Deletion requested</span>
+                            {% endif %}
+                        </td>
+                        <td class="row-actions">
+                            <a href="{{ url_for('admin_user_detail', user_id=user.id) }}" class="btn btn-outline btn-sm">View</a>
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="8" class="empty-users">No matching accounts.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
 
-    <a href="{{ url_for('admin_dashboard') }}"
-       class="back-dashboard">
-        ← Back to Dashboard
-    </a>
-
-</div>
+    {% if pagination.pages > 1 %}
+    <div class="table-footer">
+        <span>Page {{ pagination.page }} of {{ pagination.pages }}</span>
+        <nav class="admin-pagination" aria-label="User pages">
+            {% if pagination.has_prev %}<a href="{{ url_for('admin_users', **dict(params, page=pagination.prev_num)) }}">‹ Prev</a>{% endif %}
+            {% for page in pagination.iter_pages(left_edge=1, left_current=2, right_current=2, right_edge=1) %}
+                {% if page is none %}<span class="page-gap">…</span>
+                {% elif page == pagination.page %}<span class="page-current" aria-current="page">{{ page }}</span>
+                {% else %}<a href="{{ url_for('admin_users', **dict(params, page=page)) }}">{{ page }}</a>{% endif %}
+            {% endfor %}
+            {% if pagination.has_next %}<a href="{{ url_for('admin_users', **dict(params, page=pagination.next_num)) }}">Next ›</a>{% endif %}
+        </nav>
+    </div>
+    {% endif %}
 
 {% endblock %}
-

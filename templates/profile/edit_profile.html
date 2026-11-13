@@ -9,6 +9,7 @@
     <h1>Edit Profile</h1>
 
     <form method="POST" enctype="multipart/form-data">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
         <label>Name</label>
         <input

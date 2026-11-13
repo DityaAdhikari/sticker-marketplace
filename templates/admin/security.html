@@ -1,0 +1,198 @@
+{% extends "admin/base.html" %}
+
+{% set login_pills = {'ok': 'approved', 'wrong_password': 'pending', 'unknown_account': 'pending', 'locked': 'rejected', 'blocked': 'rejected'} %}
+{% set severity_pills = {'info': 'info', 'warning': 'pending', 'critical': 'rejected'} %}
+
+{% block title %}Login &amp; Security | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}<span>Security</span>{% endblock %}
+
+{% block page_title %}Login &amp; Security{% endblock %}
+
+{% block content %}
+
+    <p class="privacy-note">
+        <i class="fa-solid fa-user-shield"></i>
+        <span>Admins only · IPs masked, fully after {{ ip_days }} days · logs deleted after {{ log_days }} days · an IP is not a location.</span>
+    </p>
+
+    <!-- Last 24 hours -->
+    <nav class="stat-strip" aria-label="Last 24 hours">
+        <a href="{{ url_for('admin_security', view='logins', status='success') }}"><span>Logins (24h)</span><strong>{{ summary.success }}</strong></a>
+        <a href="{{ url_for('admin_security', view='logins', status='failed') }}"><span>Failed (24h)</span><strong>{{ summary.failed }}</strong></a>
+        <a href="{{ url_for('admin_security', view='events', kind='lockout') }}"><span>Lockouts (24h)</span><strong>{{ summary.lockouts }}</strong></a>
+        <a href="{{ url_for('admin_security', view='logins', status='new_device') }}"><span>New devices (24h)</span><strong>{{ summary.new_devices }}</strong></a>
+        <a href="{{ url_for('admin_security', view='events', kind='suspicious', open='1') }}"><span>Suspicious, unreviewed</span><strong>{{ summary.open_suspicious }}</strong></a>
+    </nav>
+
+    <nav class="tabs-underline" aria-label="Log">
+        <a href="{{ url_for('admin_security', view='logins') }}" class="{{ 'active' if view == 'logins' }}">Login activity</a>
+        <a href="{{ url_for('admin_security', view='events') }}" class="{{ 'active' if view == 'events' }}">
+            Security events
+            {% if summary.open_suspicious %}<span class="tab-count">{{ summary.open_suspicious }}</span>{% endif %}
+        </a>
+    </nav>
+
+    <form method="GET" action="{{ url_for('admin_security') }}" class="filter-bar">
+        <input type="hidden" name="view" value="{{ view }}">
+        <label class="search-field">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="search" name="email" value="{{ filters.email }}" placeholder="Email" aria-label="Email">
+        </label>
+        <label class="date-filter">From <input type="date" name="from" value="{{ filters['from'] }}"></label>
+        <label class="date-filter">To <input type="date" name="to" value="{{ filters.to }}"></label>
+
+        {% if view == 'logins' %}
+            <select name="status" aria-label="Status" onchange="this.form.submit()">
+                <option value="">All results</option>
+                {% for value, label in [('success', 'Successful'), ('failed', 'Failed'), ('locked', 'Refused: locked'), ('blocked', 'Refused: blocked'), ('new_device', 'New device')] %}
+                    <option value="{{ value }}" {{ 'selected' if filters.status == value }}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <select name="device" aria-label="Device" onchange="this.form.submit()">
+                <option value="">All devices</option>
+                {% for device in device_types %}
+                    <option value="{{ device }}" {{ 'selected' if filters.device == device }}>{{ device }}</option>
+                {% endfor %}
+            </select>
+        {% else %}
+            <select name="kind" aria-label="Event type" onchange="this.form.submit()">
+                <option value="">All events</option>
+                {% for value, label in event_kinds.items() %}
+                    <option value="{{ value }}" {{ 'selected' if filters.kind == value }}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <select name="severity" aria-label="Severity" onchange="this.form.submit()">
+                <option value="">Any severity</option>
+                {% for value in ['info', 'warning', 'critical'] %}
+                    <option value="{{ value }}" {{ 'selected' if filters.severity == value }}>{{ value|capitalize }}</option>
+                {% endfor %}
+            </select>
+        {% endif %}
+
+        <select name="role" aria-label="User role" onchange="this.form.submit()">
+            <option value="">All roles</option>
+            {% for value, label in [('customer', 'Customers'), ('artist', 'Artists'), ('admin', 'Admins'), ('none', 'No account')] %}
+                <option value="{{ value }}" {{ 'selected' if filters.role == value }}>{{ label }}</option>
+            {% endfor %}
+        </select>
+
+        <button type="submit" class="btn btn-primary">Apply</button>
+        {% if has_filters %}
+            <a href="{{ url_for('admin_security', view=view) }}" class="btn btn-outline"><i class="fa-solid fa-xmark"></i> Clear</a>
+        {% endif %}
+        <div class="filter-bar-end">
+            <span class="result-count">{{ pagination.total }} {{ 'record' if pagination.total == 1 else 'records' }}</span>
+        </div>
+    </form>
+
+    <div class="user-table-wrapper">
+        {% if view == 'logins' %}
+            <table class="user-table">
+                <thead>
+                    <tr>
+                        <th>User</th><th>Login</th><th>IP address</th><th>Device</th>
+                        <th>Status</th><th>Session</th><th>Logout</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for login in rows %}
+                        <tr>
+                            <td>
+                                {% if login.user %}
+                                    <a href="{{ url_for('admin_user_detail', user_id=login.user.id) }}" class="activity-text">
+                                        <strong>{{ login.user.name }}</strong>
+                                        <span>{{ login.email or login.user.email }} · #{{ login.user.id }} · {{ login.user.role }}</span>
+                                    </a>
+                                {% else %}
+                                    <span class="activity-text">
+                                        <strong class="table-muted">No account</strong>
+                                        <span>{{ login.email or '—' }}</span>
+                                    </span>
+                                {% endif %}
+                            </td>
+                            <td class="nowrap">
+                                {{ login.created_at|npt(false) }}
+                                <span class="table-secondary">{{ (login.created_at|npt).split(', ')[1] }}</span>
+                            </td>
+                            <td class="summary-code nowrap">{{ shown_ip(login) }}</td>
+                            <td class="nowrap">
+                                {{ login.browser or 'Unknown' }} on {{ login.os or 'Unknown' }}
+                                <span class="table-secondary">{{ login.device_type or 'Unknown' }}</span>
+                            </td>
+                            <td>
+                                <span class="review-status review-{{ login_pills.get(login.result, 'pending') }}">{{ result_labels.get(login.result, login.result) }}</span>
+                                {% if login.new_device %}<span class="review-note"><i class="fa-solid fa-circle-exclamation"></i> New device</span>{% endif %}
+                            </td>
+                            <td class="summary-code nowrap" title="Session reference (not the session cookie)">{{ login.session_ref[:8] if login.session_ref else '—' }}</td>
+                            <td class="table-secondary-cell">
+                                {% if login.logout_at %}
+                                    {{ (login.logout_at|npt).split(', ')[1] }}
+                                    {% if login.logout_reason == 'blocked' %}<span class="table-secondary">blocked</span>{% elif login.logout_reason == 'admin_signout' %}<span class="table-secondary">by admin</span>{% endif %}
+                                {% elif login.session_ref %}<span class="table-muted">—</span>{% else %}{% endif %}
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="7" class="empty-users">No login attempts match these filters.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <table class="user-table">
+                <thead>
+                    <tr><th>Date &amp; time</th><th>Event</th><th>Severity</th><th>User</th><th>Details</th><th>IP address</th><th></th></tr>
+                </thead>
+                <tbody>
+                    {% for event in rows %}
+                        <tr class="{{ 'row-attention' if event.kind == 'suspicious' and not event.reviewed_at }}">
+                            <td class="table-secondary-cell">{{ event.created_at|npt }}</td>
+                            <td><strong>{{ event_kinds.get(event.kind, event.kind) }}</strong></td>
+                            <td><span class="review-status review-{{ severity_pills[event.severity] }}">{{ event.severity|capitalize }}</span></td>
+                            <td>
+                                {% if event.user %}
+                                    <a href="{{ url_for('admin_user_detail', user_id=event.user.id) }}" class="activity-text">
+                                        <strong>{{ event.user.name }}</strong><span>{{ event.email or event.user.email }}</span>
+                                    </a>
+                                {% else %}
+                                    <span class="table-muted">{{ event.email or 'Not tied to an account' }}</span>
+                                {% endif %}
+                            </td>
+                            <td class="event-detail">{{ event.detail or '' }}</td>
+                            <td class="summary-code">{{ shown_ip(event) }}</td>
+                            <td class="row-actions">
+                                {% if event.kind == 'suspicious' %}
+                                    {% if event.reviewed_at %}
+                                        <span class="table-muted" title="{{ event.reviewed_at|npt }}">Reviewed{% if event.reviewed_by %} by {{ event.reviewed_by.name }}{% endif %}</span>
+                                    {% else %}
+                                        <form method="POST" action="{{ url_for('admin_security_review', event_id=event.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <button type="submit" class="btn btn-outline btn-sm">Mark reviewed</button>
+                                        </form>
+                                    {% endif %}
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="7" class="empty-users">No security events match these filters.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
+    </div>
+
+    {% if pagination.pages > 1 %}
+    <div class="table-footer">
+        <span>Page {{ pagination.page }} of {{ pagination.pages }}</span>
+        <nav class="admin-pagination" aria-label="Pages">
+            {% if pagination.has_prev %}<a href="{{ url_for('admin_security', **dict(params, page=pagination.prev_num)) }}">‹ Prev</a>{% endif %}
+            {% for page in pagination.iter_pages(left_edge=1, left_current=2, right_current=2, right_edge=1) %}
+                {% if page is none %}<span class="page-gap">…</span>
+                {% elif page == pagination.page %}<span class="page-current" aria-current="page">{{ page }}</span>
+                {% else %}<a href="{{ url_for('admin_security', **dict(params, page=page)) }}">{{ page }}</a>{% endif %}
+            {% endfor %}
+            {% if pagination.has_next %}<a href="{{ url_for('admin_security', **dict(params, page=pagination.next_num)) }}">Next ›</a>{% endif %}
+        </nav>
+    </div>
+    {% endif %}
+
+{% endblock %}

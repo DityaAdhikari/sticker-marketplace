@@ -67,6 +67,62 @@
                 </a>
             </div>
 
+            {% if not user.email_verified %}
+                <div class="artist-apply">
+                    <strong><i class="fa-regular fa-envelope"></i> Please verify your email</strong>
+                    <p>We sent a link to {{ user.email }}. Verifying helps us keep your account secure.</p>
+                    <form method="POST" action="{{ url_for('resend_verification') }}" class="artist-apply-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="artist-btn">Send a new link</button>
+                    </form>
+                </div>
+            {% endif %}
+
+            <!-- Selling on StickerNest: apply, wait for review, or see why not -->
+            {% set application = user.artist_account %}
+            {% if user.role == "artist" and application and application.suspended %}
+                <div class="artist-apply artist-apply-alert">
+                    <strong><i class="fa-solid fa-circle-pause"></i> Your artist account is suspended</strong>
+                    <p>{{ application.suspension_reason or "Your stickers are hidden from the shop for now." }} Contact us if you think this is a mistake.</p>
+                </div>
+            {% elif user.role not in ("artist", "admin") %}
+                {% if application and application.status == "pending" %}
+                    <div class="artist-apply">
+                        <strong><i class="fa-solid fa-hourglass-half"></i> Artist application under review</strong>
+                        <p>Sent {{ application.applied_at.strftime('%d %b %Y') if application.applied_at }}. We'll update this page once our team has looked at it.</p>
+                    </div>
+                {% else %}
+                    <details class="artist-apply" {{ 'open' if application and application.status == 'rejected' }}>
+                        <summary>
+                            {% if application and application.status == "rejected" %}
+                                <strong><i class="fa-solid fa-circle-xmark"></i> Your artist application wasn't approved</strong>
+                            {% else %}
+                                <strong><i class="fa-solid fa-palette"></i> Sell your stickers on StickerNest</strong>
+                            {% endif %}
+                        </summary>
+                        {% if application and application.status == "rejected" %}
+                            <p>{{ application.rejection_reason or "No reason was given." }} You're welcome to apply again.</p>
+                        {% else %}
+                            <p>Apply to become an artist. Our team reviews every application.</p>
+                        {% endif %}
+                        <form method="POST" action="{{ url_for('apply_artist') }}" class="artist-apply-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <label>About your work
+                                <textarea name="note" rows="3" maxlength="1000"
+                                          placeholder="What kind of stickers do you make?">{{ application.application_note if application and application.application_note }}</textarea>
+                            </label>
+                            <label>Portfolio link <small>(optional)</small>
+                                <input type="url" name="portfolio_url" maxlength="255" placeholder="https://instagram.com/yourname"
+                                       value="{{ application.portfolio_url if application and application.portfolio_url }}">
+                            </label>
+                            <button type="submit" class="artist-btn primary">
+                                {{ 'Apply again' if application and application.status == 'rejected' else 'Send application' }}
+                            </button>
+                        </form>
+                    </details>
+                {% endif %}
+            {% endif %}
+
         </div>
 
     </section>
@@ -254,6 +310,7 @@
                     </a>
                     <form method="POST" action="{{ url_for('toggle_follow', artist_id=artist.id) }}"
                           class="follow-form" data-artist-id="{{ artist.id }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="follow-btn follow-btn-sm following"
                                 data-name="{{ artist.display_name }}" aria-pressed="true"
                                 aria-label="Unfollow {{ artist.display_name }}">

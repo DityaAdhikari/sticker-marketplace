@@ -1,32 +1,64 @@
 {% extends "base.html" %}
+{% from "components/order_status.html" import payment_pill, fulfilment_pill %}
 
-{% block title %}Order #{{ order.id }} - StickerNest{% endblock %}
+{% block title %}Order SN-{{ order.id }} - StickerNest{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/orders.css') }}">
 {% endblock %}
 
 {% block content %}
-{% set method_name = 'eSewa' if order.payment_method == 'esewa' else 'Khalti' %}
+{% set method_name = order.method_label %}
+{% set state = order.fulfilment_status %}
+{% set steps = ['processing', 'shipped', 'delivered'] %}
 
 <main class="checkout-page">
 
-    <!-- Confirmation banner -->
-    {% if order.status == "paid" %}
+    <!-- What happened, in one banner -->
+    {% if order.status == "refunded" %}
+        <section class="order-banner order-banner-failed">
+            <i class="fa-solid fa-rotate-left"></i>
+            <div>
+                <h1>This order was refunded</h1>
+                <p>{{ order.refund.amount_paisa|paisa if order.refund else order.total_paisa|paisa }} was sent back
+                   {%- if order.refund %} via {{ {'khalti': 'Khalti', 'esewa': 'eSewa', 'bank': 'bank transfer', 'cash': 'cash'}.get(order.refund.method, order.refund.method) }}{% endif %}.
+                   It can take a few days to show in your account.</p>
+            </div>
+        </section>
+    {% elif state == "cancelled" %}
+        <section class="order-banner order-banner-failed">
+            <i class="fa-solid fa-ban"></i>
+            <div>
+                <h1>This order was cancelled</h1>
+                <p>{{ order.fulfilment.cancel_reason if order.fulfilment and order.fulfilment.cancel_reason else order.failure_reason or "It won't be delivered." }}
+                   {% if order.status != 'paid' %}You haven't been charged.{% endif %}</p>
+                {% if order.status == 'failed' %}<a href="{{ url_for('payments.checkout') }}" class="checkout-btn">Try again</a>{% endif %}
+            </div>
+        </section>
+    {% elif order.status == "paid" %}
         <section class="order-banner order-banner-paid">
             <i class="fa-solid fa-circle-check"></i>
             <div>
-                <h1>Thank you! Your order is confirmed.</h1>
+                <h1>{{ {'processing': 'Thank you! We are preparing your order.', 'shipped': 'Your order is on its way.', 'delivered': 'Your order was delivered.'}.get(state, 'Thank you! Your order is confirmed.') }}</h1>
                 <p>We received {{ order.total_paisa|paisa }} via {{ method_name }}.</p>
+                <ol class="order-steps" aria-label="Order progress">
+                    {% for step in steps %}
+                        <li class="{{ 'done' if state in steps and steps.index(step) <= steps.index(state) }}">{{ order.FULFILMENT_LABELS[step] }}</li>
+                    {% endfor %}
+                </ol>
             </div>
         </section>
-    {% elif order.status == "failed" %}
-        <section class="order-banner order-banner-failed">
-            <i class="fa-solid fa-circle-xmark"></i>
+    {% elif order.is_cod %}
+        <section class="order-banner order-banner-paid">
+            <i class="fa-solid fa-money-bill-wave"></i>
             <div>
-                <h1>Payment didn't go through</h1>
-                <p>{{ order.failure_reason or "The payment was not completed." }} You haven't been charged for this order.</p>
-                <a href="{{ url_for('payments.checkout') }}" class="checkout-btn">Try again</a>
+                <h1>{{ {'shipped': 'Your order is on its way.', 'delivered': 'Your order was delivered.'}.get(state, 'Thank you! Your order is confirmed.') }}</h1>
+                <p>Please keep <strong>{{ order.total_paisa|paisa }}</strong> in cash ready for the courier.</p>
+                <ol class="order-steps" aria-label="Order progress">
+                    {% for step in steps %}
+                        <li class="{{ 'done' if state in steps and steps.index(step) <= steps.index(state) }}">{{ order.FULFILMENT_LABELS[step] }}</li>
+                    {% endfor %}
+                </ol>
             </div>
         </section>
     {% else %}
@@ -36,6 +68,7 @@
                 <h1>Waiting for payment confirmation</h1>
                 <p>We haven't had confirmation from {{ method_name }} yet.</p>
                 <form method="POST" action="{{ url_for('payments.verify_order_status', order_id=order.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="checkout-btn">Check payment status</button>
                 </form>
             </div>
@@ -45,7 +78,7 @@
     <div class="checkout-layout">
 
         <section class="checkout-panel">
-            <h2>Order #{{ order.id }}</h2>
+            <h2>Order SN-{{ order.id }}</h2>
 
             <ul class="checkout-items">
                 {% for item in order.items %}
@@ -65,23 +98,38 @@
                 </li>
                 {% endfor %}
             </ul>
+
+            {% if order.address %}
+                <h2 class="detail-subhead">Delivery address</h2>
+                <address class="order-address">
+                    {% for line in order.address.lines %}<span>{{ line }}</span>{% endfor %}
+                </address>
+            {% endif %}
         </section>
 
         <aside class="checkout-summary">
             <h2>Details</h2>
 
             <div class="summary-row">
-                <span>Status</span>
-                <span class="order-status order-{{ order.status }}">
-                    {{ {'paid': 'Paid', 'pending': 'Awaiting payment', 'failed': 'Failed'}[order.status] }}
-                </span>
-            </div>
-            <div class="summary-row">
-                <span>Placed</span>
-                <span>{{ order.created_at.strftime('%d %b %Y, %I:%M %p') }}</span>
+                <span>Order status</span>
+                {{ fulfilment_pill(order) }}
             </div>
             <div class="summary-row">
                 <span>Payment</span>
+                {{ payment_pill(order) }}
+            </div>
+            {% if order.fulfilment and order.fulfilment.tracking_number %}
+                <div class="summary-row">
+                    <span>Tracking</span>
+                    <span>{{ order.fulfilment.courier or '' }} <span class="summary-code">{{ order.fulfilment.tracking_number }}</span></span>
+                </div>
+            {% endif %}
+            <div class="summary-row">
+                <span>Placed</span>
+                <span>{{ order.created_at|npt }}</span>
+            </div>
+            <div class="summary-row">
+                <span>Paid with</span>
                 <span>{{ method_name }}</span>
             </div>
             {% if order.transaction_id %}
@@ -95,6 +143,11 @@
                 <span>{{ order.total_paisa|paisa }}</span>
             </div>
 
+            {% if order.status in ('paid', 'refunded') %}
+                <a href="{{ url_for('payments.order_invoice', order_id=order.id) }}" class="checkout-link">
+                    <i class="fa-solid fa-file-invoice"></i> Download invoice (PDF)
+                </a>
+            {% endif %}
             <a href="{{ url_for('payments.orders') }}" class="checkout-link">← All orders</a>
         </aside>
 

@@ -35,6 +35,11 @@
                 Privacy
             </button>
 
+            <a href="{{ url_for('contact') }}" class="settings-link settings-link-help">
+                <i class="fa-solid fa-envelope"></i>
+                Contact us
+            </a>
+
         </aside>
 
         <main class="settings-content">
@@ -46,6 +51,7 @@
                 <form method="POST"
                       action="{{ url_for('edit_profile') }}"
                       enctype="multipart/form-data">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                     <input type="hidden" name="next" value="settings">
 
@@ -81,6 +87,7 @@
                 <p>Choose which notifications you want to receive.</p>
 
                 <form class="notification-form" method="POST" action="{{ url_for('save_notification_preferences') }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                     <label>
                         <input type="checkbox" name="new_followers"
@@ -125,6 +132,7 @@
                     <h3>Change Password</h3>
 
                     <form method="POST" action="{{ url_for('change_password') }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                         <label for="current-password">Current Password</label>
                         <input type="password"
@@ -169,6 +177,7 @@
                         </p>
 
                         <form method="POST" action="{{ url_for('change_email') }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                             <label for="new-email">New Email</label>
                             <input type="email"
@@ -209,6 +218,7 @@
                     <h3>Public Profile</h3>
 
                     <form class="notification-form" method="POST" action="{{ url_for('save_privacy_preferences') }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                         <label>
                             <input type="checkbox" name="show_location"

@@ -1,0 +1,379 @@
+{% extends "admin/base.html" %}
+
+{% set state_names = {"published": "Published", "pending": "Pending review", "draft": "Draft", "rejected": "Rejected", "archived": "Archived"} %}
+{% set state_pills = {"published": "approved", "pending": "pending", "draft": "pending", "rejected": "rejected", "archived": "archived"} %}
+
+{% block title %}{{ artist.display_name }} | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}
+<a href="{{ url_for('admin_artists', tab='suspended' if artist.is_suspended else 'artists') }}">Artists</a>
+<span>{{ artist.display_name }}</span>
+{% endblock %}
+
+{% block page_title %}{{ artist.display_name }}{% endblock %}
+
+{% block page_subtitle %}
+<span class="user-meta">
+    <span class="user-status user-status-{{ 'blocked' if artist.is_suspended else 'active' }}">
+        <span class="user-status-dot" aria-hidden="true"></span>{{ 'Suspended' if artist.is_suspended else 'Active' }}
+    </span>
+    {% if artist.handle %}<span class="user-meta-item">{{ artist.handle }}</span>{% endif %}
+</span>
+{% endblock %}
+
+{% block page_actions %}
+<a href="{{ url_for('artist_profile', artist_id=artist.id) }}" class="btn btn-outline" target="_blank" rel="noopener">
+    <i class="fa-regular fa-eye"></i> Public page
+</a>
+{% if artist.user %}
+    {% if artist.is_suspended %}
+        <form method="POST" action="{{ url_for('admin_artist_reactivate', artist_id=artist.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-play"></i> Reactivate</button>
+        </form>
+    {% else %}
+        <details class="popover">
+            <summary class="btn btn-outline"><i class="fa-solid fa-pause"></i> Suspend</summary>
+            <form method="POST" action="{{ url_for('admin_artist_suspend', artist_id=artist.id) }}" class="popover-panel menu-form reject-panel align-right">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="suspend-reason">Reason (shown to the artist)</label>
+                <textarea id="suspend-reason" name="reason" rows="3" maxlength="500" required
+                          placeholder="e.g. Repeated copyright complaints."></textarea>
+                <p class="field-hint">Hides their products and page from the shop and blocks their artist tools. Orders and earnings are kept.</p>
+                <button type="submit" class="btn btn-primary btn-sm">Suspend account</button>
+            </form>
+        </details>
+    {% endif %}
+{% endif %}
+{% endblock %}
+
+{% block content %}
+
+{% if artist.is_suspended %}
+    <div class="review-alert">
+        <span class="review-alert-icon"><i class="fa-solid fa-circle-pause"></i></span>
+        <span class="review-alert-text">
+            <strong>Suspended {{ account.suspended_at.strftime('%d %b %Y') if account.suspended_at }}</strong>
+            <span>{{ account.suspension_reason }}</span>
+        </span>
+    </div>
+{% endif %}
+
+<!-- Money: gross sales are split between the artist and the platform -->
+<section class="kpi-grid" aria-label="Sales">
+    <div class="kpi-card">
+        <span class="kpi-label"><i class="fa-solid fa-wallet"></i> Gross sales</span>
+        <p class="kpi-value">{{ totals.gross|paisa }}</p>
+        <p class="kpi-foot"><span class="kpi-period">What customers paid</span></p>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label"><i class="fa-solid fa-palette"></i> Artist earnings</span>
+        <p class="kpi-value">{{ totals.artist|paisa }}</p>
+        <p class="kpi-foot"><span class="kpi-period">Owed to the artist</span></p>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label"><i class="fa-solid fa-building-columns"></i> Platform commission</span>
+        <p class="kpi-value">{{ totals.platform|paisa }}</p>
+        <p class="kpi-foot"><span class="kpi-period">Currently {{ '%g'|format(commission) }}%{{ ' (custom)' if commission != default_commission }}</span></p>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label"><i class="fa-solid fa-note-sticky"></i> Units sold</span>
+        <p class="kpi-value">{{ '{:,}'.format(totals.units) }}</p>
+        <p class="kpi-foot"><span class="kpi-period">Across {{ totals.orders }} paid {{ 'order' if totals.orders == 1 else 'orders' }}</span></p>
+    </div>
+</section>
+{% if totals.estimated %}
+    <p class="field-hint money-note">
+        <i class="fa-solid fa-circle-info"></i>
+        Some sales are from before commission was recorded per sale, so their split is estimated at the artist's current rate (marked “est.” below).
+    </p>
+{% endif %}
+
+<div class="dash-grid">
+
+    <div class="dash-main">
+        <!-- Performance -->
+        <section class="card">
+            <div class="card-head">
+                <div class="card-title">
+                    <span class="card-icon"><i class="fa-solid fa-chart-column"></i></span>
+                    <div>
+                        <h2>Performance</h2>
+                        <p class="card-sub">Gross sales per month, with the artist's share inside</p>
+                    </div>
+                </div>
+                <ul class="chart-legend">
+                    <li><span class="swatch bar-gross"></span> Gross</li>
+                    <li><span class="swatch bar-artist"></span> Artist earnings</li>
+                </ul>
+            </div>
+
+            <div class="month-bars" role="img"
+                 aria-label="{% for m in months %}{{ m.label }}: gross {{ m.gross|paisa }}, artist {{ m.artist|paisa }}{{ '; ' if not loop.last }}{% endfor %}">
+                {% for m in months %}
+                    <div class="month-bar" title="{{ m.label }}: gross {{ m.gross|paisa }} · artist {{ m.artist|paisa }}">
+                        <span class="month-value">{{ m.gross|compact if m.gross else '' }}</span>
+                        <span class="bar-track">
+                            <span class="bar-gross" style="height: {{ m.gross_pct }}%">
+                                <span class="bar-artist" style="height: {{ (m.artist_pct / m.gross_pct * 100) if m.gross_pct else 0 }}%"></span>
+                            </span>
+                        </span>
+                        <span class="month-label">{{ m.label }}</span>
+                    </div>
+                {% endfor %}
+            </div>
+
+            <dl class="perf-stats">
+                <div><dt>Live products</dt><dd>{{ live_count }} <span>of {{ stickers|length }}</span></dd></div>
+                <div><dt>Average rating</dt><dd>{% if rating_avg %}<i class="fa-solid fa-star"></i> {{ rating_avg }} <span>({{ rating_count }})</span>{% else %}—{% endif %}</dd></div>
+                <div><dt>Followers</dt><dd>{{ followers }}</dd></div>
+                <div><dt>Likes</dt><dd>{{ likes }}</dd></div>
+                <div><dt>Avg. sale line</dt><dd>{{ (totals.gross // line_count if line_count else 0)|paisa }}</dd></div>
+            </dl>
+        </section>
+    </div>
+
+    <aside class="dash-side">
+        <!-- Profile -->
+        <section class="card">
+            <div class="artist-card-head">
+                {% if artist.profile_image %}
+                    <img class="artist-photo" src="{{ url_for('static', filename='uploads/' + artist.profile_image) }}" alt="">
+                {% else %}
+                    <span class="artist-photo">{{ artist.display_name[0]|upper }}</span>
+                {% endif %}
+                <div>
+                    <strong>{{ artist.display_name }}</strong>
+                    <span class="card-sub">{{ artist.user.email if artist.user else 'No login account' }}</span>
+                    {% if artist.profile_image %}
+                        <form method="POST" action="{{ url_for('admin_artist_remove_photo', artist_id=artist.id) }}"
+                              onsubmit="return confirm('Remove this profile photo?');">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="link-btn plain-btn">Remove photo</button>
+                        </form>
+                    {% endif %}
+                </div>
+            </div>
+
+            <dl class="detail-list">
+                <div><dt>Applied</dt><dd>{{ account.applied_at.strftime('%d %b %Y') if account and account.applied_at else '—' }}</dd></div>
+                <div><dt>Approval</dt><dd>
+                    {% if account and account.status == 'approved' and account.reviewed_at %}
+                        Approved {{ account.reviewed_at.strftime('%d %b %Y') }}{% if account.reviewed_by %} by {{ account.reviewed_by.name }}{% endif %}
+                    {% else %}Approved before applications{% endif %}
+                </dd></div>
+                <div><dt>Joined</dt><dd>{{ account.approved_at.strftime('%d %b %Y') if account and account.approved_at else '—' }}</dd></div>
+                {% if account and account.portfolio_url %}
+                    <div><dt>Portfolio</dt><dd><a href="{{ account.portfolio_url }}" target="_blank" rel="noopener nofollow" class="table-link">{{ account.portfolio_url|replace('https://', '')|truncate(32) }}</a></dd></div>
+                {% endif %}
+            </dl>
+
+            <details class="edit-profile">
+                <summary class="btn btn-outline btn-sm btn-block"><i class="fa-regular fa-pen-to-square"></i> Edit profile</summary>
+                <form method="POST" action="{{ url_for('admin_artist_update', artist_id=artist.id) }}" class="stack-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="field">
+                        <label for="artist-name">Artist name</label>
+                        <input type="text" id="artist-name" name="name" maxlength="100" required value="{{ artist.display_name }}">
+                    </div>
+                    <div class="field">
+                        <label for="artist-handle">Handle</label>
+                        <div class="input-prefix"><span>@</span>
+                            <input type="text" id="artist-handle" name="handle" maxlength="40" value="{{ (artist.handle or '')|replace('@', '') }}">
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="artist-bio">Bio</label>
+                        <textarea id="artist-bio" name="bio" rows="3" maxlength="300">{{ artist.display_bio or '' }}</textarea>
+                    </div>
+                    <div class="field">
+                        <label for="artist-commission">Platform commission (%)</label>
+                        <input type="number" id="artist-commission" name="commission" min="0" max="100" step="0.1"
+                               value="{{ '%g'|format(account.commission_percent) if account and account.commission_percent is not none else '' }}"
+                               placeholder="Default: {{ '%g'|format(default_commission) }}" {{ 'disabled' if not artist.user }}>
+                        <p class="field-hint">Applies to future sales only. Past sales keep the rate they were made at.</p>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block">Save profile</button>
+                </form>
+            </details>
+        </section>
+    </aside>
+
+    <!-- Products -->
+    <section class="card dash-wide card-flush">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-solid fa-note-sticky"></i></span>
+                <h2>Products</h2>
+                <span class="count-pill">{{ stickers|length }}</span>
+            </div>
+            <a href="{{ url_for('admin_stickers', artist=artist.id) }}" class="btn btn-outline btn-sm">Open in Products</a>
+        </div>
+        <div class="user-table-wrapper">
+            <table class="user-table">
+                <thead>
+                    <tr><th>Product</th><th>Status</th><th>Price</th><th class="num">Sold</th><th class="num">Artist earnings</th><th></th></tr>
+                </thead>
+                <tbody>
+                    {% for sticker in stickers %}
+                        {% set s = per_sticker.get(sticker.id) %}
+                        {% set state = sticker.admin_state %}
+                        <tr>
+                            <td>
+                                <a href="{{ url_for('admin_product_edit', sticker_id=sticker.id) }}" class="table-identity">
+                                    <img class="activity-thumb" src="{{ url_for('static', filename='uploads/' + sticker.image) }}" alt="">
+                                    <span class="product-name">{{ sticker.name }}</span>
+                                </a>
+                            </td>
+                            <td><span class="review-status review-{{ state_pills[state] }}">{{ state_names[state] }}</span></td>
+                            <td class="table-secondary-cell">{{ (sticker.price if sticker.status == 'approved' else sticker.review.proposed_price)|rupees }}</td>
+                            <td class="num">{{ s.units if s else 0 }}</td>
+                            <td class="num">{{ (s.artist if s else 0)|paisa }}</td>
+                            <td class="row-actions">
+                                <details class="popover row-menu">
+                                    <summary class="icon-btn" aria-label="Actions for {{ sticker.name }}"><i class="fa-solid fa-ellipsis"></i></summary>
+                                    <div class="popover-panel menu align-right">
+                                        <a href="{{ url_for('admin_product_edit', sticker_id=sticker.id) }}"><i class="fa-regular fa-pen-to-square"></i> Edit product</a>
+                                        {% if sticker.status == 'approved' %}
+                                            {% for value, label, icon in [('draft', 'Unpublish', 'fa-eye-slash'), ('archived', 'Archive', 'fa-box-archive')] if value != state %}
+                                                <form method="POST" action="{{ url_for('admin_product_status', sticker_id=sticker.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                    <input type="hidden" name="status" value="{{ value }}">
+                                                    <button type="submit" class="menu-danger menu-plain"><i class="fa-solid {{ icon }}"></i> {{ label }}</button>
+                                                </form>
+                                            {% endfor %}
+                                        {% endif %}
+                                        {% if sticker.status != 'rejected' %}
+                                            <div class="menu-sep"></div>
+                                            <form method="POST" action="{{ url_for('admin_reject_sticker', sticker_id=sticker.id) }}" class="menu-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                <label for="note-{{ sticker.id }}">Remove as inappropriate (note for the artist)</label>
+                                                <input type="text" id="note-{{ sticker.id }}" name="note" maxlength="300" placeholder="Reason">
+                                                <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-ban"></i> Reject &amp; remove</button>
+                                            </form>
+                                        {% endif %}
+                                        {% if sticker.id not in purchased_ids %}
+                                            <div class="menu-sep"></div>
+                                            <form method="POST" action="{{ url_for('admin_delete_sticker', sticker_id=sticker.id) }}"
+                                                  data-confirm="Delete &quot;{{ sticker.name }}&quot;? This cannot be undone."
+                                                  onsubmit="return confirm(this.dataset.confirm);">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                <button type="submit" class="menu-danger"><i class="fa-regular fa-trash-can"></i> Delete product</button>
+                                            </form>
+                                        {% endif %}
+                                    </div>
+                                </details>
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="6" class="empty-users">No products yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Reviews -->
+    <section class="card">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-regular fa-star"></i></span>
+                <div>
+                    <h2>Customer Reviews</h2>
+                    <p class="card-sub">{{ rating_count }} visible{% if rating_avg %} · average {{ rating_avg }} / 5{% endif %}</p>
+                </div>
+            </div>
+        </div>
+        <ul class="feed review-feed">
+            {% for review in reviews %}
+                <li class="{{ 'review-hidden' if review.hidden }}">
+                    <div class="review-row">
+                        <span class="review-stars" aria-label="{{ review.rating }} out of 5">
+                            {% for i in range(1, 6) %}<i class="fa-{{ 'solid' if i <= review.rating else 'regular' }} fa-star"></i>{% endfor %}
+                        </span>
+                        <time>{{ review.created_at|timeago }}</time>
+                    </div>
+                    <strong>{{ review.sticker.name }}</strong>
+                    <span class="card-sub">{{ review.user.name }}{% if review.hidden %} · hidden{% endif %}</span>
+                    {% if review.comment %}<p>{{ review.comment }}</p>{% endif %}
+                    <form method="POST" action="{{ url_for('admin_review_visibility', review_id=review.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="link-btn plain-btn">{{ 'Show again' if review.hidden else 'Hide review' }}</button>
+                    </form>
+                </li>
+            {% else %}
+                <li class="card-empty">No reviews yet.</li>
+            {% endfor %}
+        </ul>
+    </section>
+
+    <!-- Sales history -->
+    <section class="card dash-full card-flush">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-solid fa-receipt"></i></span>
+                <h2>Sales History</h2>
+                <span class="count-pill">{{ line_count }}</span>
+            </div>
+            {% if line_count > lines|length %}<span class="card-sub">Latest {{ lines|length }}</span>{% endif %}
+        </div>
+        <div class="user-table-wrapper">
+            <table class="user-table">
+                <thead>
+                    <tr>
+                        <th>Paid</th><th>Order</th><th>Product</th><th class="num">Qty</th>
+                        <th class="num">Gross</th><th class="num">Commission</th><th class="num">Platform</th><th class="num">Artist</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for line in lines %}
+                        <tr>
+                            <td class="table-secondary-cell">{{ line.order.paid_at.strftime('%d %b %Y') if line.order.paid_at }}</td>
+                            <td><a href="{{ url_for('payments.admin_order_detail', order_id=line.order.id) }}" class="order-link">SN-{{ line.order.id }}</a></td>
+                            <td>{{ line.item.sticker_name }}</td>
+                            <td class="num">{{ line.quantity }}</td>
+                            <td class="num">{{ line.gross|paisa }}</td>
+                            <td class="num">{{ '%g'|format(line.percent) }}%{% if line.estimated %} <span class="table-muted">est.</span>{% endif %}</td>
+                            <td class="num">{{ line.platform|paisa }}</td>
+                            <td class="num"><strong>{{ line.artist|paisa }}</strong></td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="8" class="empty-users">No paid sales yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('click', function (event) {
+    document.querySelectorAll('details.popover[open]').forEach(function (popover) {
+        if (!popover.contains(event.target)) popover.removeAttribute('open');
+    });
+});
+
+// Row menus sit inside a scrolling table, which would clip them: pin the
+// open one to the viewport beside its button instead
+document.querySelectorAll('.user-table details.popover').forEach(function (popover) {
+    popover.addEventListener('toggle', function () {
+        var panel = popover.querySelector('.popover-panel');
+        if (!popover.open) { panel.classList.remove('placed'); return; }
+        var button = popover.querySelector('summary').getBoundingClientRect();
+        panel.classList.add('placed');
+        var left = Math.max(8, Math.min(button.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 8));
+        var top = button.bottom + 6;
+        if (top + panel.offsetHeight > window.innerHeight - 8) top = Math.max(8, button.top - panel.offsetHeight - 6);
+        panel.style.left = left + 'px';
+        panel.style.top = top + 'px';
+    });
+});
+window.addEventListener('scroll', function () {
+    document.querySelectorAll('.user-table details.popover[open]').forEach(function (p) { p.removeAttribute('open'); });
+}, true);
+</script>
+{% endblock %}

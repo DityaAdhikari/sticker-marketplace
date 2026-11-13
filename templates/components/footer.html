@@ -32,7 +32,7 @@
         <h3 class="col-title">Company</h3>
         <ul class="col-links">
           <li><a href="{{ url_for('about') }}">About Us</a></li>
-          <li><a href="#">Our Story</a></li>
+          <li><a href="{{ url_for('about') }}#our-story">Our Story</a></li>
           <li><a href="#">Careers</a></li>
           <li><a href="{{ url_for('contact') }}">Contact</a></li>
         </ul>
@@ -45,7 +45,7 @@
           <li><a href="#">Returns & Refunds</a></li>
           <li><a href="#">FAQs</a></li>
           <li><a href="#">Track Order</a></li>
-          <li><a href="#">Contact Support</a></li>
+          <li><a href="{{ url_for('contact') }}">Contact Support</a></li>
         </ul>
       </div>
 

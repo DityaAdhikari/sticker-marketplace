@@ -705,3 +705,128 @@
         width: 100%;
     }
 }
+
+/* Delivery address at checkout */
+.checkout-address {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 14px;
+    margin: 20px 0 6px;
+    padding: 18px 0 0;
+    border: 0;
+    border-top: 1px solid var(--surface-alt);
+}
+
+.checkout-address legend {
+    padding: 0;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.checkout-address .checkout-note {
+    grid-column: 1 / -1;
+    margin: 0;
+    text-align: left;
+}
+
+.address-field {
+    display: grid;
+    gap: 5px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.address-field input,
+.address-field select {
+    padding: 10px 12px;
+    border: 1px solid var(--surface-alt);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-weight: 400;
+}
+
+.address-field.has-error input,
+.address-field.has-error select {
+    border-color: var(--accent-text);
+}
+
+.address-error {
+    color: var(--accent-text);
+    font-weight: 500;
+}
+
+@media (max-width: 640px) {
+    .checkout-address {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* Order status chips for customers */
+.order-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.order-steps li {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface-alt);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.order-steps li.done {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+/* Fulfilment status chips for customers (payment uses .order-paid etc.) */
+.order-refunded,
+.fulfil-cancelled {
+    background: var(--surface-alt);
+    color: var(--muted);
+}
+
+.fulfil-pending,
+.fulfil-processing {
+    background: #F3E6D6;
+    color: #8A5A2B;
+}
+
+.fulfil-shipped,
+.fulfil-delivered {
+    background: #E5E8D9;
+    color: #596344;
+}
+
+.order-status-pair {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    justify-content: flex-end;
+}
+
+.detail-subhead {
+    margin-top: 22px;
+}
+
+.order-address {
+    display: grid;
+    gap: 2px;
+    font-style: normal;
+    line-height: 1.5;
+}
+
+.pay-logo-cod {
+    background: #4f6b3a;
+    font-size: 18px;
+}

@@ -1,127 +1,188 @@
-{% extends "base.html" %}
+{% extends "admin/base.html" %}
 
-{% block title %}Artist Management | StickerNest{% endblock %}
+{% set tabs = [("artists", "Artists"), ("applications", "Applications"), ("suspended", "Suspended"), ("rejected", "Rejected")] %}
+
+{% block title %}Artists | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}<span>Artists</span>{% endblock %}
+
+{% block page_title %}Artists{% endblock %}
+
 
 {% block content %}
 
-<div class="admin-dashboard">
-
-    <header class="admin-header">
-        <span class="admin-eyebrow">STICKERNEST ADMINISTRATION</span>
-        <h1>Artist Management</h1>
-        <p>Monitor the creators selling on StickerNest.</p>
-    </header>
-
-    <section class="admin-overview">
-
-        <div class="user-heading">
-            <div>
-                <h2>Marketplace Artists</h2>
-                <p>{{ artists|length }} matching artists</p>
-            </div>
-        </div>
-
-        <!-- Search -->
-        <form method="GET"
-              action="{{ url_for('admin_artists') }}"
-              class="user-filter-form">
-
-            <input
-                type="text"
-                name="search"
-                placeholder="Search by artist, handle or email..."
-                value="{{ search }}"
-            >
-
-            <button type="submit">Search</button>
-
-            <a href="{{ url_for('admin_artists') }}"
-               class="clear-filter">
-                Clear
+    <nav class="tabs-underline" aria-label="Artist status">
+        {% for value, label in tabs %}
+            <a href="{{ url_for('admin_artists', tab=value, search=search or None) }}"
+               class="{{ 'active' if tab == value }}" {% if tab == value %}aria-current="page"{% endif %}>
+                {{ label }}
+                <span class="tab-count">{{ counts[value] }}</span>
             </a>
+        {% endfor %}
+    </nav>
 
-        </form>
+    <form method="GET" action="{{ url_for('admin_artists') }}" class="filter-bar">
+        <input type="hidden" name="tab" value="{{ tab }}">
+        <label class="search-field">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="search" name="search" value="{{ search }}"
+                   placeholder="{{ 'Search name or email' if tab in ('applications', 'rejected') else 'Search name, handle or email' }}"
+                   aria-label="Search">
+        </label>
+        <button type="submit" class="visually-hidden">Search</button>
+        {% if search %}
+            <a href="{{ url_for('admin_artists', tab=tab) }}" class="btn btn-outline"><i class="fa-solid fa-xmark"></i> Clear</a>
+        {% endif %}
+        <div class="filter-bar-end">
+            <span class="result-count">
+                Earnings use {{ '%g'|format(default_commission) }}% platform commission unless set per artist
+            </span>
+        </div>
+    </form>
 
-        <!-- Artist Table -->
+    {% if tab in ('artists', 'suspended') %}
+
         <div class="user-table-wrapper">
-
             <table class="user-table">
-
                 <thead>
                     <tr>
-                        <th>ID</th>
                         <th>Artist</th>
-                        <th>Account</th>
-                        <th>Stickers</th>
-                        <th>Followers</th>
+                        <th>Email</th>
+                        <th>Status</th>
+                        <th>Joined</th>
+                        <th class="num">Products</th>
+                        <th class="num">Sold</th>
+                        <th class="num">Gross sales</th>
+                        <th class="num">Artist earnings</th>
                         <th></th>
                     </tr>
                 </thead>
-
                 <tbody>
-
                     {% for artist in artists %}
-                    <tr>
-                        <td>{{ artist.id }}</td>
-                        <td>
-                            <div class="table-identity">
-                                {% if artist.profile_image %}
-                                    <img class="activity-avatar"
-                                         src="{{ url_for('static', filename='uploads/' + artist.profile_image) }}"
-                                         alt="">
-                                {% else %}
-                                    <span class="activity-avatar">{{ artist.display_name[0]|upper }}</span>
-                                {% endif %}
-                                <div class="activity-text">
-                                    <strong>{{ artist.display_name }}</strong>
-                                    {% if artist.handle %}
-                                        <span>{{ artist.handle }}</span>
+                        {% set account = artist.account %}
+                        {% set s = sales.get(artist.id) %}
+                        {% set total, live = sticker_counts.get(artist.id, (0, 0)) %}
+                        <tr>
+                            <td>
+                                <a href="{{ url_for('admin_artist_detail', artist_id=artist.id) }}" class="table-identity">
+                                    {% if artist.profile_image %}
+                                        <img class="activity-avatar" src="{{ url_for('static', filename='uploads/' + artist.profile_image) }}" alt="">
+                                    {% else %}
+                                        <span class="activity-avatar">{{ artist.display_name[0]|upper }}</span>
                                     {% endif %}
-                                </div>
-                            </div>
-                        </td>
-                        <td>
-                            {% if artist.user %}
-                                {{ artist.user.email }}
-                            {% else %}
-                                <span class="role-label">No account</span>
-                            {% endif %}
-                        </td>
-                        <td>{{ sticker_counts.get(artist.id, 0) }}</td>
-                        <td>{{ follower_counts.get(artist.id, 0) }}</td>
-                        <td class="table-actions">
-                            <a href="{{ url_for('artist_profile', artist_id=artist.id) }}"
-                               class="table-link">
-                                View profile
-                            </a>
-                            <a href="{{ url_for('admin_stickers', search=artist.name) }}"
-                               class="table-link">
-                                Stickers
-                            </a>
-                        </td>
-                    </tr>
-
+                                    <span class="activity-text">
+                                        <strong>{{ artist.display_name }}</strong>
+                                        <span>{{ artist.handle or '—' }}</span>
+                                    </span>
+                                </a>
+                            </td>
+                            <td>{{ artist.user.email if artist.user else '' }}{% if not artist.user %}<span class="table-muted">No account</span>{% endif %}</td>
+                            <td>
+                                {% if artist.is_suspended %}
+                                    <span class="review-status review-rejected">Suspended</span>
+                                {% else %}
+                                    <span class="review-status review-approved">Active</span>
+                                {% endif %}
+                            </td>
+                            <td class="table-secondary-cell">
+                                {% if account and account.approved_at %}
+                                    {{ account.approved_at.strftime('%d %b %Y') }}
+                                {% else %}
+                                    <span title="Joined before applications were tracked">—</span>
+                                {% endif %}
+                            </td>
+                            <td class="num">{{ live }} <span class="table-muted">/ {{ total }}</span></td>
+                            <td class="num">{{ s.units if s else 0 }}</td>
+                            <td class="num">{{ (s.gross if s else 0)|paisa }}</td>
+                            <td class="num"><strong>{{ (s.artist if s else 0)|paisa }}</strong></td>
+                            <td class="row-actions">
+                                <a href="{{ url_for('admin_artist_detail', artist_id=artist.id) }}" class="btn btn-outline btn-sm">Manage</a>
+                            </td>
+                        </tr>
                     {% else %}
-                    <tr>
-                        <td colspan="6" class="empty-users">
-                            No matching artists found.
-                        </td>
-                    </tr>
+                        <tr><td colspan="9" class="empty-users">
+                            {{ 'No suspended artists.' if tab == 'suspended' else 'No artists found.' }}
+                        </td></tr>
                     {% endfor %}
-
                 </tbody>
-
             </table>
-
         </div>
 
-    </section>
+    {% else %}
 
-    <a href="{{ url_for('admin_dashboard') }}"
-       class="back-dashboard">
-        ← Back to Dashboard
-    </a>
+        <div class="application-list">
+            {% for account in applications %}
+                {% set user = account.user %}
+                <article class="card application-card">
+                    <div class="application-who">
+                        {% if user.profile_image %}
+                            <img class="activity-avatar" src="{{ url_for('static', filename='uploads/' + user.profile_image) }}" alt="">
+                        {% else %}
+                            <span class="activity-avatar">{{ user.name[0]|upper }}</span>
+                        {% endif %}
+                        <div class="activity-text">
+                            <strong>{{ user.name }}</strong>
+                            <span>{{ user.email }}</span>
+                        </div>
+                        <span class="table-secondary-cell application-date">
+                            Applied {{ account.applied_at.strftime('%d %b %Y') if account.applied_at else '—' }}
+                        </span>
+                    </div>
 
-</div>
+                    <div class="application-body">
+                        <p>{{ account.application_note or "No note was added." }}</p>
+                        {% if account.portfolio_url %}
+                            <a href="{{ account.portfolio_url }}" target="_blank" rel="noopener nofollow" class="table-link">
+                                <i class="fa-solid fa-arrow-up-right-from-square"></i> {{ account.portfolio_url|replace('https://', '')|truncate(60) }}
+                            </a>
+                        {% endif %}
+                        {% if account.status == 'rejected' %}
+                            <p class="application-reason">
+                                <strong>Rejected {{ account.reviewed_at.strftime('%d %b %Y') if account.reviewed_at }}{% if account.reviewed_by %} by {{ account.reviewed_by.name }}{% endif %}:</strong>
+                                {{ account.rejection_reason }}
+                            </p>
+                        {% endif %}
+                    </div>
 
+                    <div class="application-actions">
+                        <form method="POST" action="{{ url_for('admin_application_approve', user_id=user.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-primary btn-sm">
+                                <i class="fa-solid fa-check"></i> {{ 'Approve anyway' if account.status == 'rejected' else 'Approve' }}
+                            </button>
+                        </form>
+                        {% if account.status == 'pending' %}
+                            <details class="popover">
+                                <summary class="btn btn-outline btn-sm"><i class="fa-solid fa-xmark"></i> Reject</summary>
+                                <form method="POST" action="{{ url_for('admin_application_reject', user_id=user.id) }}"
+                                      class="popover-panel menu-form reject-panel">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <label for="reason-{{ user.id }}">Reason (the applicant sees this)</label>
+                                    <textarea id="reason-{{ user.id }}" name="reason" rows="3" maxlength="500" required
+                                              placeholder="e.g. Please share more original work first."></textarea>
+                                    <button type="submit" class="btn btn-primary btn-sm">Reject application</button>
+                                </form>
+                            </details>
+                        {% endif %}
+                    </div>
+                </article>
+            {% else %}
+                <div class="card empty-card">
+                    {{ 'No applications waiting. New ones appear here when customers apply from their profile.' if tab == 'applications' else 'No rejected applications.' }}
+                </div>
+            {% endfor %}
+        </div>
+
+    {% endif %}
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('click', function (event) {
+    document.querySelectorAll('details.popover[open]').forEach(function (popover) {
+        if (!popover.contains(event.target)) popover.removeAttribute('open');
+    });
+});
+</script>
 {% endblock %}

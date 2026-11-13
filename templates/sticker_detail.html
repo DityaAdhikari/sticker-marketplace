@@ -69,11 +69,18 @@
                 <a href="{{ url_for('artist_profile', artist_id=sticker.artist.id) }}">{{ sticker.artist.handle or sticker.artist.display_name }}</a>
             </p>
 
+            {% set listing = sticker.listing %}
             <div class="pd-price-row">
-                <p class="pd-price">{{ sticker.price|rupees }}</p>
+                <p class="pd-price">
+                    {{ sticker.price|rupees }}
+                    {% if listing and listing.original_price and listing.original_price > sticker.price %}
+                        <s class="pd-price-was">{{ listing.original_price|rupees }}</s>
+                    {% endif %}
+                </p>
 
                 <form method="POST" action="{{ url_for('toggle_wishlist', sticker_id=sticker.id) }}"
                       class="pc-like-form" data-sticker-id="{{ sticker.id }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="pc-like-btn {{ 'liked' if liked }}"
                             data-name="{{ sticker.name }}"
                             title="{{ 'Remove from wishlist' if liked else 'Add to wishlist' }}"
@@ -102,10 +109,29 @@
                     {% if spec and spec.finish %}
                         <div><dt>Finish</dt><dd>{{ spec.finish }}</dd></div>
                     {% endif %}
+                    {% if listing and listing.size_list %}
+                        <div><dt>Available sizes</dt><dd>{{ listing.size_list|join(', ') }}</dd></div>
+                    {% endif %}
+                    {% if listing and listing.product_type != 'physical' %}
+                        <div><dt>Type</dt><dd>{{ {'digital': 'Digital download', 'custom': 'Made to order'}[listing.product_type] }}</dd></div>
+                    {% endif %}
                     <div>
                         <dt>Category</dt>
-                        <dd><a href="{{ url_for('shop', category=sticker.category.name) }}">{{ sticker.category.name }}</a></dd>
+                        <dd>
+                            <a href="{{ url_for('shop', category=sticker.category.name) }}">{{ sticker.category.name }}</a>
+                            {% if listing and listing.subcategory %} · {{ listing.subcategory }}{% endif %}
+                        </dd>
                     </div>
+                    {% if listing and listing.tag_list %}
+                        <div>
+                            <dt>Tags</dt>
+                            <dd class="pd-tags">
+                                {% for tag in listing.tag_list %}
+                                    <a href="{{ url_for('search', q=tag) }}">#{{ tag }}</a>
+                                {% endfor %}
+                            </dd>
+                        </div>
+                    {% endif %}
                     <div>
                         <dt>Artist</dt>
                         <dd><a href="{{ url_for('artist_profile', artist_id=sticker.artist.id) }}">{{ sticker.artist.display_name }}</a></dd>
@@ -115,11 +141,19 @@
 
             <!-- Purchase actions on one line -->
             {% if not sticker.is_live %}
-                <p class="pd-checkout-note">This sticker can be bought once it's approved.</p>
+                <p class="pd-checkout-note">
+                    {% if sticker.status == 'approved' %}This sticker isn't published in the shop right now.{% else %}This sticker can be bought once it's approved.{% endif %}
+                </p>
             {% elif nav_user and sticker.artist.user_id == nav_user.id %}
                 <p class="pd-checkout-note">This is your sticker, so you can't buy it.</p>
+            {% elif not sticker.in_stock %}
+                <p class="pd-checkout-note"><i class="fa-solid fa-box-open"></i> Out of stock. Check back soon.</p>
             {% else %}
+                {% if sticker.stock is not none and sticker.stock <= 5 %}
+                    <p class="pd-stock-note">Only {{ sticker.stock }} left in stock</p>
+                {% endif %}
                 <form method="POST" action="{{ url_for('payments.add_to_cart', sticker_id=sticker.id) }}" class="pd-actions">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="pd-btn pd-btn-cart">
                         <i class="fa-solid fa-cart-plus"></i> Add to Cart
                     </button>
@@ -131,6 +165,60 @@
                 </form>
             {% endif %}
         </div>
+    </section>
+
+    <!-- Customer reviews -->
+    <section class="pd-reviews" id="reviews">
+        <div class="pd-reviews-head">
+            <h2>Customer reviews</h2>
+            {% if sticker.review_count %}
+                <p class="pd-rating-summary" aria-label="Rated {{ sticker.rating }} out of 5 from {{ sticker.review_count }} reviews">
+                    <span class="pd-stars" aria-hidden="true">
+                        {% for i in range(1, 6) %}<i class="fa-{{ 'solid' if i <= sticker.rating|round(0, 'common') else 'regular' }} fa-star"></i>{% endfor %}
+                    </span>
+                    <strong>{{ sticker.rating }}</strong> · {{ sticker.review_count }} {{ 'review' if sticker.review_count == 1 else 'reviews' }}
+                </p>
+            {% endif %}
+        </div>
+
+        {% if can_review %}
+            <form method="POST" action="{{ url_for('review_sticker', sticker_id=sticker.id) }}" class="pd-review-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <fieldset class="pd-star-input">
+                    <legend>{{ 'Update your review' if my_review else 'You bought this. How is it?' }}</legend>
+                    {% for i in range(5, 0, -1) %}
+                        <input type="radio" id="star-{{ i }}" name="rating" value="{{ i }}" required
+                               {{ 'checked' if my_review and my_review.rating == i }}>
+                        <label for="star-{{ i }}" title="{{ i }} star{{ 's' if i > 1 }}"><i class="fa-solid fa-star"></i><span class="visually-hidden">{{ i }} star{{ 's' if i > 1 }}</span></label>
+                    {% endfor %}
+                </fieldset>
+                <textarea name="comment" rows="3" maxlength="1000"
+                          placeholder="What did you like? How's the print quality?">{{ my_review.comment if my_review and my_review.comment }}</textarea>
+                <button type="submit" class="pd-btn pd-btn-cart">{{ 'Update review' if my_review else 'Post review' }}</button>
+                {% if my_review and my_review.hidden %}
+                    <p class="pd-checkout-note">Your review was hidden by our team and isn't shown publicly.</p>
+                {% endif %}
+            </form>
+        {% endif %}
+
+        {% if reviews %}
+            <ul class="pd-review-list">
+                {% for review in reviews %}
+                    <li>
+                        <div class="pd-review-top">
+                            <strong>{{ review.user.name }}</strong>
+                            <span class="pd-stars" aria-label="{{ review.rating }} out of 5">
+                                {% for i in range(1, 6) %}<i class="fa-{{ 'solid' if i <= review.rating else 'regular' }} fa-star"></i>{% endfor %}
+                            </span>
+                            <time datetime="{{ review.created_at.isoformat() }}">{{ review.created_at.strftime('%d %b %Y') }}</time>
+                        </div>
+                        {% if review.comment %}<p>{{ review.comment }}</p>{% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% elif not can_review %}
+            <p class="pd-reviews-empty">No reviews yet. Customers who buy this sticker can leave one.</p>
+        {% endif %}
     </section>
 
     {% if similar %}

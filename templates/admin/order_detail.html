@@ -1,51 +1,235 @@
-{% extends "base.html" %}
+{% extends "admin/base.html" %}
+{% from "components/order_status.html" import payment_pill, fulfilment_pill %}
 
-{% block title %}Order #{{ order.id }} | StickerNest Admin{% endblock %}
+{% set is_esewa = order.payment_method == 'esewa' %}
+{% set method_name = order.method_label %}
+{% set state = order.fulfilment_status %}
+{% set steps = ['pending', 'processing', 'shipped', 'delivered'] %}
+{% set event_names = {'fulfilment': 'Order status', 'payment': 'Payment', 'cancelled': 'Cancelled', 'refund': 'Refunded', 'note': 'Note', 'edited': 'Edited'} %}
 
-{% block extra_css %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/orders.css') }}">
+{% block title %}Order SN-{{ order.id }} | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}
+<a href="{{ url_for('payments.admin_orders') }}">Orders</a>
+<span>SN-{{ order.id }}</span>
+{% endblock %}
+
+{% block page_title %}Order SN-{{ order.id }}{% endblock %}
+
+{% block page_subtitle %}
+Placed {{ order.created_at|npt }} NPT · {{ fulfilment_pill(order) }} {{ payment_pill(order) }}
+{% endblock %}
+
+{% block page_actions %}
+<a href="{{ url_for('payments.admin_order_invoice', order_id=order.id) }}" class="btn btn-outline">
+    <i class="fa-solid fa-file-invoice"></i> Invoice PDF
+</a>
+{% if order.payment_reference and order.status != 'refunded' %}
+    <form method="POST" action="{{ url_for('payments.admin_verify_order', order_id=order.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-outline">
+            <i class="fa-solid fa-rotate"></i> Re-check with {{ method_name }}
+        </button>
+    </form>
+{% endif %}
 {% endblock %}
 
 {% block content %}
-{% set status_names = {'paid': 'Paid', 'pending': 'Awaiting payment', 'failed': 'Failed'} %}
-{% set is_esewa = order.payment_method == 'esewa' %}
-{% set method_name = 'eSewa' if is_esewa else 'Khalti' %}
 
-<div class="admin-dashboard">
+{% if order.failure_reason and order.status == 'failed' %}
+    <p class="pd-review-banner order-failed">
+        <i class="fa-solid fa-circle-xmark"></i> {{ order.failure_reason }}
+    </p>
+{% endif %}
+{% if state == 'cancelled' and order.status == 'paid' %}
+    <div class="review-alert">
+        <span class="review-alert-icon"><i class="fa-solid fa-triangle-exclamation"></i></span>
+        <span class="review-alert-text">
+            <strong>Cancelled but paid</strong>
+            <span>The payment arrived after the order was cancelled. Refund it below.</span>
+        </span>
+    </div>
+{% endif %}
 
-    <header class="admin-header admin-order-header">
+<!-- Status: fulfilment and payment, with the actions each allows -->
+<section class="card status-panel">
+    <div class="status-columns">
         <div>
-            <span class="admin-eyebrow">STICKERNEST ADMINISTRATION</span>
-            <h1>Order #{{ order.id }}</h1>
-            <p>
-                Placed {{ order.created_at.strftime('%d %b %Y, %I:%M %p') }} ·
-                <span class="order-status order-{{ order.status }}">{{ status_names[order.status] }}</span>
-            </p>
+            <span class="status-caption">Order status</span>
+            {% if state == 'cancelled' %}
+                <p class="status-big">Cancelled</p>
+                <p class="card-sub">{{ order.fulfilment.cancel_reason if order.fulfilment and order.fulfilment.cancel_reason else '' }}</p>
+            {% else %}
+                <ol class="stepper" aria-label="Order progress">
+                    {% for step in steps %}
+                        <li class="{{ 'done' if steps.index(step) < steps.index(state) }} {{ 'current' if step == state }}"
+                            {% if step == state %}aria-current="step"{% endif %}>
+                            <span class="step-dot"></span>{{ order.FULFILMENT_LABELS[step] }}
+                        </li>
+                    {% endfor %}
+                </ol>
+                {% if order.fulfilment and (order.fulfilment.tracking_number or order.fulfilment.courier) %}
+                    <p class="card-sub">{{ order.fulfilment.courier or 'Courier' }}{% if order.fulfilment.tracking_number %} · tracking <span class="summary-code">{{ order.fulfilment.tracking_number }}</span>{% endif %}</p>
+                {% endif %}
+                {% if can_edit_tracking %}
+                    <details class="edit-inline">
+                        <summary class="link-btn"><i class="fa-regular fa-pen-to-square"></i> Edit courier</summary>
+                        <form method="POST" action="{{ url_for('payments.admin_order_tracking', order_id=order.id) }}" class="inline-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            {% set current_courier = order.fulfilment.courier if order.fulfilment else none %}
+                            <label>Courier
+                                <select name="courier">
+                                    {% for courier in couriers %}<option {{ 'selected' if courier == current_courier }}>{{ courier }}</option>{% endfor %}
+                                    {% if current_courier and current_courier not in couriers %}<option selected>{{ current_courier }}</option>{% endif %}
+                                </select>
+                            </label>
+                            <label>Tracking number
+                                <input type="text" name="tracking" maxlength="80" value="{{ order.fulfilment.tracking_number or '' if order.fulfilment else '' }}">
+                            </label>
+                            <button type="submit" class="btn btn-primary btn-sm">Save</button>
+                        </form>
+                    </details>
+                {% endif %}
+            {% endif %}
         </div>
+        <div>
+            <span class="status-caption">Payment status</span>
+            <p class="status-big">{{ order.PAYMENT_LABELS[order.status] }}</p>
+            <p class="card-sub">{{ method_name }} · {{ order.total_paisa|paisa }}{% if order.paid_at %} · paid {{ order.paid_at|npt }}{% endif %}</p>
+        </div>
+    </div>
 
-        {% if order.payment_reference %}
-            <form method="POST" action="{{ url_for('payments.admin_verify_order', order_id=order.id) }}">
-                <button type="submit" class="checkout-btn">
-                    <i class="fa-solid fa-rotate"></i> Re-check with {{ method_name }}
-                </button>
+    <div class="status-actions">
+        {% if order.is_cod and order.status == 'pending' and state != 'cancelled' %}
+            <p class="field-hint"><i class="fa-solid fa-money-bill-wave"></i> Cash on delivery: the courier collects <strong>{{ order.total_paisa|paisa }}</strong>. Record it here once it's handed over.</p>
+        {% elif state == 'pending' and order.status != 'paid' %}
+            <p class="field-hint"><i class="fa-regular fa-clock"></i> Waiting for payment. The order moves to Processing on its own once {{ method_name }} confirms it.</p>
+        {% endif %}
+
+        {% if can_record_cash %}
+            <details class="action-disclosure" open>
+                <summary class="btn btn-primary"><i class="fa-solid fa-money-bill-wave"></i> Record cash received</summary>
+                <form method="POST" action="{{ url_for('payments.admin_order_cash', order_id=order.id) }}" class="inline-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label>Type {{ order.total_paisa // 100 }} to confirm {{ order.total_paisa|paisa }} collected
+                        <input type="text" name="confirm_total" inputmode="numeric" autocomplete="off" required>
+                    </label>
+                    <label>Note <input type="text" name="note" maxlength="300" placeholder="Optional, e.g. collected by Pathao"></label>
+                    <button type="submit" class="btn btn-primary">Confirm cash received</button>
+                </form>
+                {% if state == 'shipped' %}<p class="field-hint">This also marks the order as delivered.</p>{% endif %}
+            </details>
+        {% endif %}
+
+        {% if state == 'processing' %}
+            <details class="action-disclosure" open>
+                <summary class="btn btn-primary"><i class="fa-solid fa-truck-fast"></i> Mark as shipped</summary>
+                <form method="POST" action="{{ url_for('payments.admin_order_fulfilment', order_id=order.id) }}" class="inline-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="status" value="shipped">
+                    <label>Courier
+                        <select name="courier">
+                            {% for courier in couriers %}<option>{{ courier }}</option>{% endfor %}
+                        </select>
+                    </label>
+                    <label>Tracking number <input type="text" name="tracking" maxlength="80" placeholder="Optional"></label>
+                    <label>Note <input type="text" name="note" maxlength="300" placeholder="Optional"></label>
+                    <button type="submit" class="btn btn-primary">Confirm shipped</button>
+                </form>
+            </details>
+        {% elif state == 'shipped' and not can_record_cash %}
+            <form method="POST" action="{{ url_for('payments.admin_order_fulfilment', order_id=order.id) }}" class="inline-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="status" value="delivered">
+                <button type="submit" class="btn btn-primary"><i class="fa-solid fa-box-open"></i> Mark as delivered</button>
             </form>
         {% endif %}
-    </header>
 
-    {% if order.failure_reason %}
-        <p class="pd-review-banner order-failed">
-            <i class="fa-solid fa-circle-xmark"></i> {{ order.failure_reason }}
-        </p>
-    {% endif %}
+        {% if order.status != 'paid' and (state in ('pending', 'processing') or (order.is_cod and state == 'shipped')) %}
+            <details class="action-disclosure">
+                <summary class="btn btn-outline"><i class="fa-solid fa-ban"></i>
+                    {{ 'Returned / refused' if state == 'shipped' else 'Cancel order' }}</summary>
+                <form method="POST" action="{{ url_for('payments.admin_order_cancel', order_id=order.id) }}" class="inline-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label>Reason <input type="text" name="reason" maxlength="300" required placeholder="e.g. Customer asked to cancel"></label>
+                    <button type="submit" class="btn btn-primary">Cancel order</button>
+                </form>
+            </details>
+        {% endif %}
 
-    <div class="checkout-layout">
+        {% if order.status == 'paid' %}
+            <details class="action-disclosure" {{ 'open' if state == 'cancelled' }}>
+                <summary class="btn btn-outline"><i class="fa-solid fa-rotate-left"></i>
+                    {{ 'Cancel & refund' if state in ('pending', 'processing') else 'Process refund' }}</summary>
+                <form method="POST" action="{{ url_for('payments.admin_order_refund', order_id=order.id) }}" class="refund-form" id="refund">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <p class="field-hint">
+                        First send the money back from the {{ method_name }} merchant dashboard (or by bank / cash), then record it here.
+                        Recording a refund doesn't move money. It marks the payment refunded, puts tracked stock back and removes the sale from revenue and artist earnings.
+                        {% if state in ('shipped', 'delivered') %}The order keeps its {{ state }} status (a return).{% else %}The order is cancelled too.{% endif %}
+                    </p>
+                    <label>Refunded through
+                        <select name="method" required>
+                            {% for value, label in refund_methods.items() %}
+                                <option value="{{ value }}" {{ 'selected' if value == order.payment_method or (order.is_cod and value == 'cash') }}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label>Refund reference <input type="text" name="reference" maxlength="100" placeholder="Provider or bank reference"></label>
+                    <label class="wide">Reason <input type="text" name="reason" maxlength="300" required placeholder="e.g. Item out of stock"></label>
+                    <label class="wide">Type {{ order.total_paisa // 100 }} to confirm a full refund of {{ order.total_paisa|paisa }}
+                        <input type="text" name="confirm_total" inputmode="numeric" autocomplete="off" required>
+                    </label>
+                    <button type="submit" class="btn btn-primary">Record refund</button>
+                </form>
+            </details>
+        {% endif %}
+    </div>
+</section>
 
-        <div class="admin-order-main">
+<div class="checkout-layout">
 
-            <!-- Items -->
-            <section class="checkout-panel">
-                <h2>Items</h2>
+    <div class="admin-order-main">
 
+        <!-- Items: quantity and pricing -->
+        <section class="checkout-panel">
+            <h2>Items</h2>
+
+            {% if can_edit_items %}
+                <form method="POST" action="{{ url_for('payments.admin_order_items', order_id=order.id) }}" class="items-edit-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <ul class="checkout-items">
+                        {% for item in order.items %}
+                        <li>
+                            {% if item.sticker_image %}
+                                <img src="{{ url_for('static', filename='uploads/' + item.sticker_image) }}" alt="">
+                            {% endif %}
+                            <span class="checkout-item-name">
+                                {% if item.sticker %}
+                                    <a href="{{ url_for('admin_product_edit', sticker_id=item.sticker_id) }}">{{ item.sticker_name }}</a>
+                                {% else %}
+                                    {{ item.sticker_name }} <small>(product deleted)</small>
+                                {% endif %}
+                                <small>{{ item.unit_price_paisa|paisa }} each</small>
+                            </span>
+                            <span class="item-edit">
+                                <label class="visually-hidden" for="qty-{{ item.id }}">Quantity of {{ item.sticker_name }}</label>
+                                <input type="number" id="qty-{{ item.id }}" name="qty-{{ item.id }}" value="{{ item.quantity }}"
+                                       min="1" max="{{ max_quantity }}" class="qty-input">
+                                <label class="item-remove" title="Remove from the order">
+                                    <input type="checkbox" name="remove-{{ item.id }}"> Remove
+                                </label>
+                            </span>
+                            <strong>{{ item.line_total|rupees }}</strong>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    <div class="items-edit-bar">
+                        <span class="field-hint">Unpaid cash-on-delivery order: quantities can change until it ships. Stock is adjusted.</span>
+                        <button type="submit" class="btn btn-primary btn-sm">Update items</button>
+                    </div>
+                </form>
+            {% else %}
                 <ul class="checkout-items">
                     {% for item in order.items %}
                     <li>
@@ -54,10 +238,10 @@
                         {% endif %}
                         <span class="checkout-item-name">
                             {% if item.sticker %}
-                                <a href="{{ url_for('sticker_detail', sticker_id=item.sticker_id) }}">{{ item.sticker_name }}</a>
+                                <a href="{{ url_for('admin_product_edit', sticker_id=item.sticker_id) }}">{{ item.sticker_name }}</a>
                                 <small>by {{ item.sticker.artist.display_name }}</small>
                             {% else %}
-                                {{ item.sticker_name }} <small>(sticker deleted)</small>
+                                {{ item.sticker_name }} <small>(product deleted)</small>
                             {% endif %}
                             <small>{{ item.unit_price_paisa|paisa }} × {{ item.quantity }}</small>
                         </span>
@@ -65,69 +249,157 @@
                     </li>
                     {% endfor %}
                 </ul>
+            {% endif %}
 
-                <div class="summary-row summary-total">
-                    <span>Total</span>
+            <div class="summary-row summary-total">
+                <span>Total</span>
+                <span>{{ order.total_paisa|paisa }}</span>
+            </div>
+        </section>
+
+        <!-- History -->
+        <section class="checkout-panel">
+            <h2>Order History</h2>
+            <form method="POST" action="{{ url_for('payments.admin_order_note', order_id=order.id) }}" class="note-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="order-note" class="visually-hidden">Add a note</label>
+                <textarea id="order-note" name="note" rows="2" maxlength="500" required placeholder="Add a note, e.g. customer called to change delivery time"></textarea>
+                <button type="submit" class="btn btn-outline btn-sm">Add note</button>
+            </form>
+            <ul class="feed">
+                {% for event in order.events %}
+                    <li>
+                        <div class="feed-row">
+                            <span class="feed-icon"><i class="fa-solid {{ {'fulfilment': 'fa-box', 'payment': 'fa-wallet', 'cancelled': 'fa-ban', 'refund': 'fa-rotate-left', 'note': 'fa-note-sticky'}.get(event.kind, 'fa-circle') }}"></i></span>
+                            <span class="feed-text">
+                                <strong>
+                                    {{ event_names.get(event.kind, event.kind) }}{% if event.to_value and event.kind in ('fulfilment', 'payment') %}:
+                                    {{ (order.FULFILMENT_LABELS if event.kind == 'fulfilment' else {'unpaid': 'Unpaid', 'paid': 'Paid', 'failed': 'Failed', 'refunded': 'Refunded'}).get(event.to_value, event.to_value) }}{% endif %}
+                                </strong>
+                                <span>{{ event.note or '' }}{% if event.admin %}{{ ' · ' if event.note }}by {{ event.admin.name }}{% elif event.kind != 'note' %}{{ ' · ' if event.note }}automatic{% endif %}</span>
+                            </span>
+                            <time title="{{ event.created_at|npt }} NPT">{{ event.created_at|timeago }}</time>
+                        </div>
+                    </li>
+                {% else %}
+                    <li class="card-empty">No changes recorded yet. Orders placed before history tracking start here.</li>
+                {% endfor %}
+            </ul>
+        </section>
+
+        <!-- Verification history -->
+        <section class="checkout-panel">
+            <h2>Payment Checks</h2>
+
+            {% if checks %}
+            <div class="user-table-wrapper">
+                <table class="user-table">
+                    <thead>
+                        <tr>
+                            <th>When</th>
+                            <th>By</th>
+                            <th>{{ method_name }} said</th>
+                            <th>Payment after</th>
+                            <th>Note</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for check in checks %}
+                        <tr>
+                            <td>{{ check.checked_at|npt }}</td>
+                            <td>
+                                {% if check.source == 'admin' %}
+                                    Admin{% if check.admin %} ({{ check.admin.name }}){% endif %}
+                                {% elif check.source == 'customer' %}
+                                    Customer
+                                {% elif check.source == 'system' %}
+                                    Automatic check
+                                {% else %}
+                                    Provider redirect
+                                {% endif %}
+                            </td>
+                            <td class="summary-code">{{ check.provider_status }}</td>
+                            <td>
+                                <span class="order-status order-{{ check.order_status }}">{{ order.PAYMENT_LABELS.get(check.order_status, check.order_status) }}</span>
+                            </td>
+                            <td class="check-note">{{ check.note or '' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+                <p class="table-secondary">No one has checked this payment with {{ method_name }} yet.</p>
+            {% endif %}
+        </section>
+
+    </div>
+
+    <aside class="admin-order-side">
+
+        <!-- Delivery -->
+        <section class="checkout-summary">
+            <h2>Delivery Address</h2>
+            {% if order.address %}
+                <address class="delivery-address">
+                    {% for line in order.address.lines %}
+                        <span class="{{ 'strong' if loop.first }}">{{ line }}</span>
+                    {% endfor %}
+                </address>
+                <a href="tel:{{ order.address.phone }}" class="checkout-link"><i class="fa-solid fa-phone"></i> Call {{ order.address.phone }}</a>
+            {% elif not order.needs_shipping %}
+                <p class="table-secondary">Digital order: nothing to deliver.</p>
+            {% else %}
+                <p class="table-secondary">No address recorded. This order was placed before checkout asked for one; contact the customer.</p>
+            {% endif %}
+            {% if can_edit_address %}
+                {% set addr = order.address %}
+                <details class="edit-inline">
+                    <summary class="link-btn"><i class="fa-regular fa-pen-to-square"></i> {{ 'Edit address' if addr else 'Add address' }}</summary>
+                    <form method="POST" action="{{ url_for('payments.admin_order_address', order_id=order.id) }}" class="stack-form address-edit">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="field"><label for="a-name">Recipient</label>
+                            <input type="text" id="a-name" name="full_name" maxlength="120" required value="{{ addr.full_name if addr else order.user.name }}"></div>
+                        <div class="field"><label for="a-phone">Phone</label>
+                            <input type="text" id="a-phone" name="phone" maxlength="20" required value="{{ addr.phone if addr else '' }}" inputmode="tel"></div>
+                        <div class="field"><label for="a-line">Street / tole</label>
+                            <input type="text" id="a-line" name="address_line" maxlength="200" required value="{{ addr.address_line if addr else '' }}"></div>
+                        <div class="field"><label for="a-landmark">Landmark</label>
+                            <input type="text" id="a-landmark" name="landmark" maxlength="200" value="{{ addr.landmark or '' if addr else '' }}"></div>
+                        <div class="field-row">
+                            <div class="field"><label for="a-city">City</label>
+                                <input type="text" id="a-city" name="city" maxlength="80" required value="{{ addr.city if addr else '' }}"></div>
+                            <div class="field"><label for="a-postal">Postal code</label>
+                                <input type="text" id="a-postal" name="postal_code" maxlength="10" inputmode="numeric" value="{{ addr.postal_code or '' if addr else '' }}"></div>
+                        </div>
+                        <div class="field"><label for="a-province">Province</label>
+                            <select id="a-province" name="province" required>
+                                {% for province in provinces %}<option {{ 'selected' if addr and addr.province == province }}>{{ province }}</option>{% endfor %}
+                            </select></div>
+                        <button type="submit" class="btn btn-primary btn-block">Save address</button>
+                    </form>
+                </details>
+            {% endif %}
+        </section>
+
+        <!-- Payment -->
+        <section class="checkout-summary">
+            <h2>Payment</h2>
+
+            <div class="summary-row">
+                <span>Status</span>
+                {{ payment_pill(order) }}
+            </div>
+            <div class="summary-row">
+                <span>Method</span>
+                <span class="method-label method-{{ order.payment_method }}">{{ method_name }}</span>
+            </div>
+            {% if order.is_cod %}
+                <div class="summary-row">
+                    <span>Collect on delivery</span>
                     <span>{{ order.total_paisa|paisa }}</span>
                 </div>
-            </section>
-
-            <!-- Verification history -->
-            <section class="checkout-panel">
-                <h2>Payment Checks</h2>
-
-                {% if checks %}
-                <div class="user-table-wrapper">
-                    <table class="user-table">
-                        <thead>
-                            <tr>
-                                <th>When</th>
-                                <th>By</th>
-                                <th>{{ method_name }} said</th>
-                                <th>Order after</th>
-                                <th>Note</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for check in checks %}
-                            <tr>
-                                <td>{{ check.checked_at.strftime('%d %b %Y, %I:%M:%S %p') }}</td>
-                                <td>
-                                    {% if check.source == 'admin' %}
-                                        Admin{% if check.admin %} ({{ check.admin.name }}){% endif %}
-                                    {% elif check.source == 'customer' %}
-                                        Customer
-                                    {% else %}
-                                        Provider redirect
-                                    {% endif %}
-                                </td>
-                                <td class="summary-code">{{ check.provider_status }}</td>
-                                <td>
-                                    <span class="order-status order-{{ check.order_status }}">{{ status_names.get(check.order_status, check.order_status) }}</span>
-                                </td>
-                                <td class="check-note">{{ check.note or '' }}</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                {% else %}
-                    <p class="table-secondary">No one has checked this payment with {{ method_name }} yet.</p>
-                {% endif %}
-            </section>
-
-        </div>
-
-        <aside class="admin-order-side">
-
-            <!-- Payment -->
-            <section class="checkout-summary">
-                <h2>Payment</h2>
-
-                <div class="summary-row">
-                    <span>Method</span>
-                    <span class="method-label method-{{ order.payment_method }}">{{ method_name }}</span>
-                </div>
+            {% else %}
                 <div class="summary-row">
                     <span>{{ 'Transaction UUID' if is_esewa else 'Payment ID (pidx)' }}</span>
                     <span class="summary-code">{{ order.payment_reference or '—' }}</span>
@@ -142,60 +414,69 @@
                         <span class="summary-code">SN-{{ order.id }}</span>
                     </div>
                 {% endif %}
+            {% endif %}
+            <div class="summary-row">
+                <span>{{ 'Cash received' if order.is_cod else 'Paid at' }}</span>
+                <span>{{ order.paid_at|npt if order.paid_at else '—' }}</span>
+            </div>
+            <div class="summary-row summary-total">
+                <span>Amount</span>
+                <span>{{ order.total_paisa|paisa }}</span>
+            </div>
+            {% if split %}
+                {% set platform, artist_share, estimated = split %}
                 <div class="summary-row">
-                    <span>Paid at</span>
-                    <span>{{ order.paid_at.strftime('%d %b %Y, %I:%M %p') if order.paid_at else '—' }}</span>
-                </div>
-                <div class="summary-row summary-total">
-                    <span>Amount</span>
-                    <span>{{ order.total_paisa|paisa }}</span>
-                </div>
-            </section>
-
-            <!-- Customer -->
-            <section class="checkout-summary">
-                <h2>Customer</h2>
-
-                <div class="summary-row">
-                    <span>Name</span>
-                    <span>{{ order.user.name }}</span>
+                    <span>Artist earnings</span>
+                    <span>{{ artist_share|paisa }}</span>
                 </div>
                 <div class="summary-row">
-                    <span>Email</span>
-                    <a href="mailto:{{ order.user.email }}" class="summary-code">{{ order.user.email }}</a>
+                    <span>Platform commission</span>
+                    <span>{{ platform|paisa }}</span>
                 </div>
-                <div class="summary-row">
-                    <span>Account</span>
-                    <span>#{{ order.user.id }} · <span class="role-label role-{{ order.user.role }}">{{ order.user.role|capitalize }}</span></span>
-                </div>
-                {% if order.user.location %}
-                    <div class="summary-row">
-                        <span>Location</span>
-                        <span>{{ order.user.location }}</span>
-                    </div>
+                {% if estimated %}
+                    <p class="field-hint">Paid before commission was recorded per sale, so this split is estimated.</p>
                 {% endif %}
-                <div class="summary-row">
-                    <span>Orders</span>
-                    <span>{{ customer_paid_count }} paid of {{ customer_order_count }}</span>
+            {% endif %}
+            {% if order.refund %}
+                <div class="refund-box">
+                    <strong>Refunded {{ order.refund.amount_paisa|paisa }}</strong>
+                    <span>{{ refund_methods.get(order.refund.method, order.refund.method) }}{% if order.refund.reference %} · ref <span class="summary-code">{{ order.refund.reference }}</span>{% endif %}</span>
+                    <span>{{ order.refund.created_at|npt }}{% if order.refund.admin %} by {{ order.refund.admin.name }}{% endif %}</span>
+                    <span>{{ order.refund.reason }}</span>
                 </div>
-                <div class="summary-row">
-                    <span>Total spent</span>
-                    <span>{{ customer_spent|rupees }}</span>
-                </div>
+            {% endif %}
+        </section>
 
-                <a href="{{ url_for('payments.admin_orders', search=order.user.email) }}" class="checkout-link">
-                    All orders from this customer →
-                </a>
-            </section>
+        <!-- Customer -->
+        <section class="checkout-summary">
+            <h2>Customer</h2>
 
-        </aside>
+            <div class="summary-row">
+                <span>Name</span>
+                <span>{{ order.user.name }}</span>
+            </div>
+            <div class="summary-row">
+                <span>Email</span>
+                <a href="mailto:{{ order.user.email }}" class="summary-code">{{ order.user.email }}</a>
+            </div>
+            <div class="summary-row">
+                <span>Orders</span>
+                <span>{{ customer_paid_count }} paid of {{ customer_order_count }}</span>
+            </div>
+            <div class="summary-row">
+                <span>Total spent</span>
+                <span>{{ customer_spent|rupees }}</span>
+            </div>
 
-    </div>
+            <a href="{{ url_for('admin_user_detail', user_id=order.user.id) }}" class="checkout-link">
+                Customer profile →
+            </a>
+            <a href="{{ url_for('payments.admin_orders', search=order.user.email) }}" class="checkout-link">
+                All orders from this customer →
+            </a>
+        </section>
 
-    <a href="{{ url_for('payments.admin_orders') }}"
-       class="back-dashboard">
-        ← Back to Orders
-    </a>
+    </aside>
 
 </div>
 

@@ -1,0 +1,10 @@
+{# Orders have two separate states: payment and fulfilment. Show both with these. #}
+
+{% macro payment_pill(order) -%}
+    <span class="order-status order-{{ order.status }}" title="Payment status">{{ order.PAYMENT_LABELS.get(order.status, order.status|capitalize) }}</span>
+{%- endmacro %}
+
+{% macro fulfilment_pill(order) -%}
+    {% set state = order.fulfilment_status %}
+    <span class="order-status fulfil-{{ state }}" title="Order status">{{ order.FULFILMENT_LABELS.get(state, state|capitalize) }}</span>
+{%- endmacro %}

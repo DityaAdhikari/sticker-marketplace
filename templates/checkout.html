@@ -33,6 +33,40 @@
                 {% endfor %}
             </ul>
 
+            {% if needs_shipping %}
+                {# Inputs belong to the payment form in the sidebar through form="checkout-form" #}
+                <fieldset class="checkout-address">
+                    <legend>Delivery address</legend>
+                    <p class="checkout-note">We deliver anywhere in Nepal. The courier calls this number before delivery.</p>
+                    {% for field, label, kind, required, autocomplete in [
+                        ('full_name', 'Recipient name', 'text', true, 'name'),
+                        ('phone', 'Phone number', 'tel', true, 'tel'),
+                        ('address_line', 'Street / tole', 'text', true, 'address-line1'),
+                        ('landmark', 'Landmark (optional)', 'text', false, 'address-line2'),
+                        ('city', 'City / municipality', 'text', true, 'address-level2'),
+                        ('postal_code', 'Postal code (optional)', 'text', false, 'postal-code')] %}
+                        <label class="address-field {{ 'has-error' if address_errors.get(field) }}">
+                            <span>{{ label }}</span>
+                            <input type="{{ kind }}" name="{{ field }}" form="checkout-form" autocomplete="{{ autocomplete }}"
+                                   value="{{ address.get(field) or '' if address else '' }}" {{ 'required' if required }}>
+                            {% if address_errors.get(field) %}<small class="address-error">{{ address_errors[field] }}</small>{% endif %}
+                        </label>
+                    {% endfor %}
+                    <label class="address-field {{ 'has-error' if address_errors.get('province') }}">
+                        <span>Province</span>
+                        <select name="province" form="checkout-form" required>
+                            <option value="">Choose a province</option>
+                            {% for province in provinces %}
+                                <option value="{{ province }}" {{ 'selected' if address and address.get('province') == province }}>{{ province }}</option>
+                            {% endfor %}
+                        </select>
+                        {% if address_errors.get('province') %}<small class="address-error">{{ address_errors['province'] }}</small>{% endif %}
+                    </label>
+                </fieldset>
+            {% else %}
+                <p class="checkout-note"><i class="fa-solid fa-download"></i> Digital order: nothing to deliver, so no address needed.</p>
+            {% endif %}
+
             {% if buy_now %}
                 <a href="{{ url_for('sticker_detail', sticker_id=buy_now.sticker.id) }}" class="checkout-link">
                     <i class="fa-solid fa-arrow-left"></i> Back to sticker
@@ -48,8 +82,9 @@
             <h2>Pay With</h2>
 
             {# Disables the button once submitted so a double click can't create two orders #}
-            <form method="POST" action="{{ url_for('payments.checkout') }}" class="pay-form"
+            <form method="POST" action="{{ url_for('payments.checkout') }}" class="pay-form" id="checkout-form"
                   onsubmit="this.querySelector('button[type=submit]').disabled = true;">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                 {% if buy_now %}
                     <input type="hidden" name="buy" value="{{ buy_now.sticker.id }}">
@@ -88,17 +123,33 @@
                     </span>
                 </label>
 
+                {# Cash on delivery: only when there's something to deliver #}
+                <label class="pay-option {{ 'disabled' if not needs_shipping }}">
+                    <input type="radio"
+                           name="payment_method"
+                           value="cod"
+                           required
+                           {{ 'disabled' if not needs_shipping }}>
+                    <span class="pay-logo pay-logo-cod"><i class="fa-solid fa-money-bill-wave"></i></span>
+                    <span class="pay-text">
+                        <strong>Cash on Delivery</strong>
+                        <small>{{ 'Pay the courier in cash when it arrives' if needs_shipping else 'Not for digital downloads' }}</small>
+                    </span>
+                </label>
+
                 <div class="summary-row summary-total">
                     <span>Total</span>
                     <span>{{ total|rupees }}</span>
                 </div>
 
-                <button type="submit" class="checkout-btn">
-                    <i class="fa-solid fa-lock"></i> Pay {{ total|rupees }}
+                <button type="submit" class="checkout-btn" id="pay-button"
+                        data-pay="Pay {{ total|rupees }}" data-cod="Place order · pay {{ total|rupees }} on delivery">
+                    <i class="fa-solid fa-lock"></i> <span>Pay {{ total|rupees }}</span>
                 </button>
 
                 <p class="checkout-note">
-                    You'll be sent to the payment provider to finish paying, then brought back here.
+                    Khalti and eSewa open their own page to finish paying, then bring you back here.
+                    With cash on delivery your order is confirmed right away.
                 </p>
             </form>
         </aside>
@@ -118,5 +169,21 @@
             button.disabled = false;
         });
     });
+
+    // Cash on delivery places the order instead of paying now
+    (function () {
+        var button = document.getElementById("pay-button");
+        if (!button) return;
+        function sync() {
+            var chosen = document.querySelector("input[name=payment_method]:checked");
+            var cod = chosen && chosen.value === "cod";
+            button.querySelector("span").textContent = cod ? button.dataset.cod : button.dataset.pay;
+            button.querySelector("i").className = cod ? "fa-solid fa-truck" : "fa-solid fa-lock";
+        }
+        document.querySelectorAll("input[name=payment_method]").forEach(function (radio) {
+            radio.addEventListener("change", sync);
+        });
+        sync();
+    })();
 </script>
 {% endblock %}

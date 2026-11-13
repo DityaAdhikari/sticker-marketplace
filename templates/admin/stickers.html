@@ -1,204 +1,395 @@
-{% extends "base.html" %}
+{% extends "admin/base.html" %}
 
-{% block title %}Sticker Management | StickerNest{% endblock %}
+{% set tabs = [("all", "All products"), ("published", "Published"), ("pending", "Pending review"), ("draft", "Drafts"), ("rejected", "Rejected"), ("archived", "Archived")] %}
+{% set state_names = {"published": "Published", "pending": "Pending review", "draft": "Draft", "rejected": "Rejected", "archived": "Archived"} %}
+{# Pill styles: solid = in the shop, outline = waiting, dashed = out of the shop #}
+{% set state_pills = {"published": "approved", "pending": "pending", "draft": "pending", "rejected": "rejected", "archived": "archived"} %}
+{% set has_filters = search or selected_category or selected_artist %}
+
+{# Column header that sorts the table; clicking again flips the direction #}
+{% macro sort_th(key, label, numeric=False) -%}
+    {% set active = sort == key %}
+    {% set next_dir = ('asc' if direction == 'desc' else 'desc') if active else sort_defaults[key] %}
+    <th class="{{ 'num' if numeric }}"
+        {% if active %}aria-sort="{{ 'ascending' if direction == 'asc' else 'descending' }}"{% endif %}>
+        <a href="{{ url_for('admin_stickers', **dict(params, sort=key, dir=next_dir, page=None)) }}"
+           class="sort-link {{ 'active' if active }}">
+            {{ label }}
+            <i class="fa-solid {{ ('fa-arrow-up' if direction == 'asc' else 'fa-arrow-down') if active else 'fa-sort' }}"></i>
+        </a>
+    </th>
+{%- endmacro %}
+
+{% block title %}Products | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}<span>Products</span>{% endblock %}
+
+{% block page_title %}Products{% endblock %}
+
+{% block page_actions %}
+<a href="{{ url_for('admin_product_new') }}" class="btn btn-primary">
+    <i class="fa-solid fa-plus"></i> Add Product
+</a>
+{% endblock %}
 
 {% block content %}
 
-<div class="admin-dashboard">
-
-    <header class="admin-header">
-        <span class="admin-eyebrow">STICKERNEST ADMINISTRATION</span>
-        <h1>Sticker Management</h1>
-        <p>Review new stickers, set their prices and manage the catalogue.</p>
-    </header>
-
-    <section class="admin-overview">
-
-        <!-- Status tabs -->
-        <nav class="status-tabs">
-            {% for value, label in [("pending", "Pending Review"), ("approved", "Live"), ("rejected", "Rejected"), ("all", "All")] %}
-                <a href="{{ url_for('admin_stickers', status=value, search=search or None, category=selected_category) }}"
-                   class="status-tab {{ 'active' if selected_status == value }}">
-                    {{ label }}
-                    <span class="status-tab-count">{{ status_counts.get(value, 0) }}</span>
-                </a>
-            {% endfor %}
-        </nav>
-
-        <!-- Search and Filter -->
-        <form method="GET"
-              action="{{ url_for('admin_stickers') }}"
-              class="user-filter-form">
-
-            <input type="hidden" name="status" value="{{ selected_status }}">
-
-            <input
-                type="text"
-                name="search"
-                placeholder="Search by sticker or artist name..."
-                value="{{ search }}"
-            >
-
-            <select name="category">
-                <option value="">All Categories</option>
-
-                {% for category in categories %}
-                <option value="{{ category.id }}"
-                    {% if selected_category == category.id %}selected{% endif %}>
-                    {{ category.name }}
-                </option>
-                {% endfor %}
-            </select>
-
-            <button type="submit">Apply Filters</button>
-
-            <a href="{{ url_for('admin_stickers', status=selected_status) }}"
-               class="clear-filter">
-                Clear
+    <!-- Status tabs -->
+    <nav class="tabs-underline" aria-label="Product status">
+        {% for value, label in tabs %}
+            <a href="{{ url_for('admin_stickers', **dict(params, status=value, page=None)) }}"
+               class="{{ 'active' if selected_status == value }}"
+               {% if selected_status == value %}aria-current="page"{% endif %}>
+                {{ label }}
+                <span class="tab-count">{{ status_counts.get(value, 0) }}</span>
             </a>
+        {% endfor %}
+    </nav>
 
-        </form>
+    <!-- Filters: dropdowns apply as soon as they change -->
+    <form method="GET" action="{{ url_for('admin_stickers') }}" class="filter-bar">
+        <input type="hidden" name="status" value="{{ selected_status }}">
+        {% if params.sort %}
+            <input type="hidden" name="sort" value="{{ params.sort }}">
+            <input type="hidden" name="dir" value="{{ params.dir }}">
+        {% endif %}
 
-        <!-- Sticker Table -->
-        <div class="user-table-wrapper">
+        <label class="search-field">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="search" name="search" value="{{ search }}"
+                   placeholder="Search name, artist or tag" aria-label="Search name, artist or tag">
+        </label>
 
-            <table class="user-table">
+        <select name="category" aria-label="Category" onchange="this.form.submit()">
+            <option value="">All categories</option>
+            {% for category in categories %}
+                <option value="{{ category.id }}" {{ 'selected' if selected_category == category.id }}>{{ category.name }}</option>
+            {% endfor %}
+        </select>
 
-                <thead>
-                    <tr>
-                        <th>Sticker</th>
-                        <th>Artist</th>
-                        <th>Category</th>
-                        <th>Status</th>
-                        <th>Price (Rs.)</th>
-                        <th>Likes</th>
-                        <th>Sold</th>
-                        <th></th>
-                    </tr>
-                </thead>
+        <select name="artist" aria-label="Artist" onchange="this.form.submit()">
+            <option value="">All artists</option>
+            {% for artist in artists %}
+                <option value="{{ artist.id }}" {{ 'selected' if selected_artist == artist.id }}>{{ artist.display_name }}</option>
+            {% endfor %}
+        </select>
 
-                <tbody>
+        <button type="submit" class="visually-hidden">Apply filters</button>
 
-                    {% for sticker in stickers %}
-                    {% set sold = purchase_counts.get(sticker.id, 0) %}
-                    {% set review = sticker.review %}
-                    <tr>
-                        <td>
-                            <div class="table-identity">
-                                <a href="{{ url_for('sticker_detail', sticker_id=sticker.id) }}">
-                                    <img class="activity-thumb"
-                                         src="{{ url_for('static', filename='uploads/' + sticker.image) }}"
-                                         alt="{{ sticker.name }}">
-                                </a>
-                                <div class="activity-text">
-                                    <a href="{{ url_for('sticker_detail', sticker_id=sticker.id) }}">
-                                        <strong>{{ sticker.name }}</strong>
-                                    </a>
-                                    <span>#{{ sticker.id }}</span>
-                                </div>
-                            </div>
-                        </td>
-                        <td>
-                            <a href="{{ url_for('artist_profile', artist_id=sticker.artist.id) }}"
-                               class="table-link">
-                                {{ sticker.artist.display_name }}
+        <div class="filter-bar-end">
+            <span class="result-count">{{ total }} {{ 'product' if total == 1 else 'products' }}</span>
+            {% if has_filters %}
+                <a href="{{ url_for('admin_stickers', status=selected_status) }}" class="btn btn-outline">
+                    <i class="fa-solid fa-xmark"></i> Clear filters
+                </a>
+            {% endif %}
+        </div>
+    </form>
+
+    <!-- Bulk actions: shown once a row is ticked. Row checkboxes join this
+         form through form="bulk-form" because each row has its own forms. -->
+    <form method="POST" action="{{ url_for('admin_products_bulk') }}" id="bulk-form" class="bulk-bar" hidden>
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <span class="bulk-count"><strong id="bulk-count">0</strong> selected</span>
+
+        <select name="bulk_action" id="bulk-action" aria-label="Bulk action" required>
+            <option value="">Choose an action…</option>
+            <option value="publish">Publish</option>
+            <option value="unpublish">Unpublish (move to drafts)</option>
+            <option value="archive">Archive</option>
+            <option value="category">Change category…</option>
+            <option value="feature">Feature on homepage</option>
+            <option value="unfeature">Remove from homepage</option>
+        </select>
+
+        <select name="category_id" id="bulk-category" aria-label="New category" hidden>
+            <option value="">Move to category…</option>
+            {% for category in categories %}
+                <option value="{{ category.id }}">{{ category.name }}</option>
+            {% endfor %}
+        </select>
+
+        <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+        <button type="button" class="link-btn bulk-clear" id="bulk-clear">Clear selection</button>
+    </form>
+
+    <!-- Product table -->
+    <div class="user-table-wrapper product-table-wrapper">
+        <table class="user-table product-table">
+
+            <thead>
+                <tr>
+                    <th class="check-col">
+                        <input type="checkbox" id="select-all" aria-label="Select all products on this page">
+                    </th>
+                    {{ sort_th('name', 'Product name') }}
+                    {{ sort_th('category', 'Category') }}
+                    {{ sort_th('artist', 'Artist') }}
+                    {{ sort_th('stock', 'Stock') }}
+                    {{ sort_th('sold', 'Sales') }}
+                    {{ sort_th('price', 'Unit price') }}
+                    <th>Status</th>
+                    <th><span class="visually-hidden">Actions</span></th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for sticker in stickers %}
+                {% set review = sticker.review %}
+                {% set state = sticker.admin_state %}
+                {% set listing = sticker.listing %}
+                {% set units, revenue = sales.get(sticker.id, (0, 0)) %}
+                <tr>
+                    <td class="check-col">
+                        <input type="checkbox" name="ids" value="{{ sticker.id }}" form="bulk-form"
+                               class="row-check" aria-label="Select {{ sticker.name }}">
+                    </td>
+
+                    <td>
+                        <div class="table-identity">
+                            <a href="{{ url_for('admin_product_edit', sticker_id=sticker.id) }}">
+                                <img class="activity-thumb"
+                                     src="{{ url_for('static', filename='uploads/' + sticker.image) }}"
+                                     alt="">
                             </a>
-                        </td>
-                        <td>{{ sticker.category.name if sticker.category else "—" }}</td>
-                        <td>
-                            <span class="review-status review-{{ sticker.status }}">
-                                {{ {"pending": "Pending", "approved": "Live", "rejected": "Rejected"}[sticker.status] }}
+                            <span class="product-cell">
+                                <a href="{{ url_for('admin_product_edit', sticker_id=sticker.id) }}" class="product-name">
+                                    {{ sticker.name }}
+                                </a>
+                                {% if sticker.is_featured %}
+                                    <span class="product-meta">
+                                        <span class="featured-mark" title="Featured on the homepage"><i class="fa-solid fa-star"></i> Featured</span>
+                                    </span>
+                                {% endif %}
                             </span>
-                            {% if review and review.admin_note %}
-                                <span class="review-note" title="{{ review.admin_note }}">{{ review.admin_note }}</span>
-                            {% endif %}
-                        </td>
-                        <td>
-                            {% if sticker.is_live %}
-                                {% set price_value = sticker.price %}
-                            {% else %}
-                                {% set price_value = review.proposed_price %}
-                            {% endif %}
+                        </div>
+                    </td>
 
-                            <form method="POST"
-                                  action="{{ url_for('admin_approve_sticker', sticker_id=sticker.id) }}"
-                                  class="price-form">
-                                <input type="number"
-                                       name="price"
-                                       value="{{ '%g'|format(price_value) }}"
-                                       step="0.01"
-                                       min="0.01"
-                                       required
-                                       aria-label="Price for {{ sticker.name }}">
-                                <button type="submit" class="table-approve">
-                                    {{ "Update" if sticker.is_live else "Approve" }}
-                                </button>
-                            </form>
+                    <td>
+                        {% if sticker.category %}
+                            <a href="{{ url_for('admin_stickers', **dict(params, category=sticker.category_id, page=None)) }}"
+                               class="tag" title="Show only {{ sticker.category.name }}">{{ sticker.category.name }}</a>
+                        {% else %}—{% endif %}
+                    </td>
 
-                            {% if not sticker.is_live %}
-                                <span class="price-hint">Artist suggested {{ review.proposed_price|rupees }}</span>
-                            {% elif review and review.proposed_price != sticker.price %}
-                                <span class="price-hint">Artist suggested {{ review.proposed_price|rupees }}</span>
-                            {% endif %}
-                        </td>
-                        <td>{{ like_counts.get(sticker.id, 0) }}</td>
-                        <td>{{ sold }}</td>
-                        <td class="table-actions">
-                            {% if sticker.status != "rejected" %}
-                                <details class="reject-box">
-                                    <summary class="table-delete">{{ "Unlist" if sticker.is_live else "Reject" }}</summary>
-                                    <form method="POST"
-                                          action="{{ url_for('admin_reject_sticker', sticker_id=sticker.id) }}">
-                                        <input type="text"
-                                               name="note"
-                                               maxlength="300"
-                                               placeholder="Reason for the artist (optional)">
-                                        <button type="submit" class="table-delete">Confirm</button>
+                    <td>
+                        <a href="{{ url_for('admin_stickers', **dict(params, artist=sticker.artist_id, page=None)) }}"
+                           class="artist-cell" title="Show only {{ sticker.artist.display_name }}">
+                            {{ sticker.artist.display_name }}
+                        </a>
+                    </td>
+
+                    <td>
+                        {% if sticker.stock is none %}
+                            <span class="table-muted">{{ 'Digital' if listing and listing.product_type == 'digital' else 'Not tracked' }}</span>
+                        {% elif sticker.stock == 0 %}
+                            <span class="stock-flag stock-out">Out of stock</span>
+                        {% elif sticker.stock <= low_stock %}
+                            <span class="stock-flag stock-low">{{ sticker.stock }} left</span>
+                        {% else %}
+                            {{ sticker.stock }} units
+                        {% endif %}
+                    </td>
+
+                    <td class="sales-cell">
+                        {% if units %}
+                            <span class="sales-top"><strong>{{ units }} sold</strong> · {{ revenue|paisa }}</span>
+                        {% else %}
+                            <span class="sales-top table-muted">No sales yet</span>
+                        {% endif %}
+                        <span class="salesbar" aria-hidden="true">
+                            <span style="width: {{ (units / max_sold * 100) if max_sold else 0 }}%"></span>
+                        </span>
+                    </td>
+
+                    <td class="price-cell">
+                        {% if sticker.status == 'approved' %}
+                            <div class="price-live">
+                                <span class="price-stack">
+                                    <strong>{{ sticker.price|rupees }}</strong>
+                                    {% if listing and listing.original_price and listing.original_price > sticker.price %}
+                                        <s class="table-muted">{{ listing.original_price|rupees }}</s>
+                                    {% endif %}
+                                </span>
+                                <details class="popover">
+                                    <summary class="link-btn">Edit</summary>
+                                    <form method="POST" class="popover-panel price-form"
+                                          action="{{ url_for('admin_approve_sticker', sticker_id=sticker.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <input type="hidden" name="publish" value="0">
+                                        <label class="visually-hidden" for="price-{{ sticker.id }}">New price for {{ sticker.name }}</label>
+                                        <input type="number" id="price-{{ sticker.id }}" name="price"
+                                               value="{{ '%g'|format(sticker.price) }}" step="0.01" min="0.01" required>
+                                        <button type="submit" class="table-approve">Update</button>
                                     </form>
                                 </details>
-                            {% endif %}
+                            </div>
+                        {% else %}
+                            <form method="POST" class="price-form"
+                                  action="{{ url_for('admin_approve_sticker', sticker_id=sticker.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="number" name="price" value="{{ '%g'|format(shown_price(sticker)) }}"
+                                       step="0.01" min="0.01" required aria-label="Price for {{ sticker.name }}">
+                                <button type="submit" class="table-approve">Approve</button>
+                            </form>
+                        {% endif %}
+                    </td>
 
-                            {% if sold %}
-                                <span class="table-muted"
-                                      title="Purchased stickers are kept for order history.">
-                                    Locked
-                                </span>
-                            {% else %}
-                                <form method="POST"
-                                      action="{{ url_for('admin_delete_sticker', sticker_id=sticker.id) }}"
-                                      data-confirm="Delete &quot;{{ sticker.name }}&quot;? This cannot be undone."
-                                      onsubmit="return confirm(this.dataset.confirm);">
-                                    <button type="submit" class="table-delete">Delete</button>
-                                </form>
-                            {% endif %}
-                        </td>
-                    </tr>
+                    <td>
+                        <span class="review-status review-{{ state_pills[state] }}">{{ state_names[state] }}</span>
+                        {% if review and review.admin_note and state == 'rejected' %}
+                            <span class="review-note" title="{{ review.admin_note }}">{{ review.admin_note }}</span>
+                        {% endif %}
+                    </td>
 
-                    {% else %}
-                    <tr>
-                        <td colspan="8" class="empty-users">
-                            {% if selected_status == "pending" %}
-                                No stickers waiting for review.
-                            {% else %}
-                                No matching stickers found.
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
+                    <td class="row-actions">
+                        <a href="{{ url_for('admin_product_edit', sticker_id=sticker.id) }}" class="icon-btn"
+                           title="Open product" aria-label="Open {{ sticker.name }}">
+                            <i class="fa-solid fa-ellipsis"></i>
+                        </a>
+                    </td>
+                </tr>
 
-                </tbody>
+                {% else %}
+                <tr>
+                    <td colspan="9" class="empty-users">
+                        {% if has_filters %}
+                            No products match these filters.
+                            <a href="{{ url_for('admin_stickers', status=selected_status) }}" class="table-link">Clear filters</a>
+                        {% elif selected_status == "pending" %}
+                            No stickers waiting for review. You're all caught up.
+                        {% else %}
+                            No products here yet.
+                            <a href="{{ url_for('admin_product_new') }}" class="table-link">Add a product</a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
 
-            </table>
+        </table>
+    </div>
 
-        </div>
+    {% if total %}
+    <div class="table-footer">
+        <span>Showing {{ first_index }}–{{ first_index + stickers|length - 1 }} of {{ total }}</span>
 
-    </section>
+        {% if pages > 1 %}
+        <nav class="admin-pagination" aria-label="Product pages">
+            {% if page > 1 %}
+                <a href="{{ url_for('admin_stickers', **dict(params, page=page - 1)) }}">‹ Prev</a>
+            {% endif %}
+            {% for number in range(1, pages + 1) %}
+                {% if number == page %}
+                    <span class="page-current" aria-current="page">{{ number }}</span>
+                {% elif number <= 2 or number > pages - 2 or (number - page)|abs <= 1 %}
+                    <a href="{{ url_for('admin_stickers', **dict(params, page=number)) }}">{{ number }}</a>
+                {% elif (number - page)|abs == 2 %}
+                    <span class="page-gap">…</span>
+                {% endif %}
+            {% endfor %}
+            {% if page < pages %}
+                <a href="{{ url_for('admin_stickers', **dict(params, page=page + 1)) }}">Next ›</a>
+            {% endif %}
+        </nav>
+        {% endif %}
+    </div>
+    {% endif %}
 
-    <a href="{{ url_for('admin_dashboard') }}"
-       class="back-dashboard">
-        ← Back to Dashboard
-    </a>
+{% endblock %}
 
-</div>
+{% block extra_js %}
+<script>
+// ---- Bulk selection
+(function () {
+    var bar = document.getElementById('bulk-form');
+    var all = document.getElementById('select-all');
+    var rows = Array.prototype.slice.call(document.querySelectorAll('.row-check'));
+    var action = document.getElementById('bulk-action');
+    var category = document.getElementById('bulk-category');
 
+    function sync() {
+        var picked = rows.filter(function (box) { return box.checked; }).length;
+        document.getElementById('bulk-count').textContent = picked;
+        bar.hidden = picked === 0;
+        all.checked = picked > 0 && picked === rows.length;
+        all.indeterminate = picked > 0 && picked < rows.length;
+        rows.forEach(function (box) { box.closest('tr').classList.toggle('row-selected', box.checked); });
+    }
+
+    all.addEventListener('change', function () {
+        rows.forEach(function (box) { box.checked = all.checked; });
+        sync();
+    });
+    rows.forEach(function (box) { box.addEventListener('change', sync); });
+    document.getElementById('bulk-clear').addEventListener('click', function () {
+        rows.forEach(function (box) { box.checked = false; });
+        sync();
+    });
+
+    action.addEventListener('change', function () {
+        category.hidden = action.value !== 'category';
+        category.required = action.value === 'category';
+    });
+
+    bar.addEventListener('submit', function (event) {
+        if (action.value === 'archive' &&
+            !confirm('Archive the selected products? They leave the shop but stay in order history.')) {
+            event.preventDefault();
+        }
+    });
+    sync();
+})();
+
+// ---- Popovers: one open at a time; click outside or Escape closes them
+document.addEventListener('click', function (event) {
+    document.querySelectorAll('details.popover[open]').forEach(function (popover) {
+        if (!popover.contains(event.target)) popover.removeAttribute('open');
+    });
+});
+
+// Pin each opened popover to the viewport beside its button, flipping
+// up or left when there isn't room (the table's overflow would clip it)
+document.querySelectorAll('.product-table details.popover').forEach(function (popover) {
+    popover.addEventListener('toggle', function () {
+        var panel = popover.querySelector('.popover-panel');
+        if (!popover.open) {
+            panel.classList.remove('placed');
+            return;
+        }
+        document.querySelectorAll('details.popover[open]').forEach(function (other) {
+            if (other !== popover) other.removeAttribute('open');
+        });
+
+        var button = popover.querySelector('summary').getBoundingClientRect();
+        panel.classList.add('placed');
+        var width = panel.offsetWidth, height = panel.offsetHeight;
+
+        var left = popover.classList.contains('row-menu') ? button.right - width : button.left;
+        left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+        var top = button.bottom + 6;
+        if (top + height > window.innerHeight - 8) top = Math.max(8, button.top - height - 6);
+
+        panel.style.left = left + 'px';
+        panel.style.top = top + 'px';
+        var focus = panel.querySelector('input[type="number"]');
+        if (focus) focus.focus();
+    });
+});
+
+// A fixed panel would drift away from its row on scroll, so close it
+window.addEventListener('scroll', function () {
+    document.querySelectorAll('.product-table details.popover[open]').forEach(function (popover) {
+        popover.removeAttribute('open');
+    });
+}, true);
+
+document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+        document.querySelectorAll('details.popover[open]').forEach(function (popover) {
+            popover.removeAttribute('open');
+        });
+    }
+});
+</script>
 {% endblock %}

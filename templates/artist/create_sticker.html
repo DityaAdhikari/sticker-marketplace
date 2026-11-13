@@ -23,6 +23,7 @@
           action="{{ url_for('create_sticker') }}"
           enctype="multipart/form-data"
           class="artist-sticker-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
         {% if studio_asset %}
             <input type="hidden" name="studio_asset" value="{{ studio_asset }}">
