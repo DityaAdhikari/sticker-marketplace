@@ -1,0 +1,141 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Staff | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}<span>Staff</span>{% endblock %}
+
+{% block page_title %}Staff{% endblock %}
+
+{% block content %}
+
+<div class="staff-layout">
+
+    <!-- Team -->
+    <section class="card card-flush">
+        <div class="card-head">
+            <div class="card-title">
+                <span class="card-icon"><i class="fa-solid fa-user-group"></i></span>
+                <h2>Team</h2>
+            </div>
+            <span class="result-count">{{ members|length }} {{ 'person' if members|length == 1 else 'people' }}</span>
+        </div>
+
+        <div class="user-table-wrapper">
+            <table class="user-table">
+                <thead>
+                    <tr><th>Person</th><th>Role</th><th>Access</th><th>Added</th></tr>
+                </thead>
+                <tbody>
+                    {% for member in members %}
+                        {% set role = role_of(member) %}
+                        {% set row = rows.get(member.id) %}
+                        <tr>
+                            <td>
+                                <div class="table-identity">
+                                    <span class="activity-avatar">{{ member.name[0]|upper }}</span>
+                                    <span>
+                                        <strong class="table-primary">{{ member.name }}{% if member.id == nav_user.id %} <span class="table-muted">(you)</span>{% endif %}</strong>
+                                        <span class="table-secondary">{{ member.email }}</span>
+                                    </span>
+                                </div>
+                            </td>
+                            <td>
+                                {% if role != 'owner' %}
+                                    <form method="POST" action="{{ url_for('admin_staff_role', user_id=member.id) }}" class="staff-change">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <label class="visually-hidden" for="role-{{ member.id }}">Role for {{ member.name }}</label>
+                                        <select id="role-{{ member.id }}" name="role" data-name="{{ member.name }}" data-current="{{ role }}">
+                                            {% for key, info in roles.items() %}
+                                                <option value="{{ key }}" {{ 'selected' if key == role }}>{{ info[0] }}</option>
+                                            {% endfor %}
+                                            <option value="remove">Remove staff access</option>
+                                        </select>
+                                        <noscript><button type="submit" class="btn btn-outline btn-sm">Save</button></noscript>
+                                    </form>
+                                {% else %}
+                                    <span class="staff-role staff-role-owner">Owner</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div class="staff-access">
+                                    {% if role == 'owner' %}
+                                        <span class="tag">Everything, including staff</span>
+                                    {% else %}
+                                        {% for key, label in sections if key in roles[role][2] %}<span class="tag">{{ label }}</span>{% endfor %}
+                                    {% endif %}
+                                </div>
+                            </td>
+                            <td class="table-secondary-cell">
+                                {% if row %}{{ row.granted_at|npt(false) }}{% else %}—{% endif %}
+                            </td>
+
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <aside class="staff-side">
+        <!-- Add -->
+        <section class="card form-card">
+            <h2>Add staff</h2>
+            <form method="POST" action="{{ url_for('admin_staff_add') }}" class="stack-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="field">
+                    <label for="staff-email">Their account email</label>
+                    <input type="email" id="staff-email" name="email" required value="{{ prefill }}" placeholder="name@example.com">
+                    <p class="field-hint">They need a StickerNest account first. Artist accounts can't be staff.</p>
+                </div>
+                <div class="field">
+                    <label for="staff-role">Role</label>
+                    <select id="staff-role" name="role" required>
+                        {% for key, info in roles.items() %}
+                            <option value="{{ key }}">{{ info[0] }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block"><i class="fa-solid fa-user-plus"></i> Give access</button>
+            </form>
+        </section>
+
+        <!-- What each role can do -->
+        <section class="card form-card">
+            <h2>Roles</h2>
+            <dl class="role-guide">
+                {% for key, info in roles.items() %}
+                    <div>
+                        <dt><span class="staff-role staff-role-{{ key }}">{{ info[0] }}</span></dt>
+                        <dd>{{ info[1] }}.
+                            <span class="role-guide-sections">
+                                {% for skey, label in sections if skey in info[2] %}{{ label }}{{ ', ' if not loop.last }}{% endfor %}
+                            </span>
+                        </dd>
+                    </div>
+                {% endfor %}
+            </dl>
+            <p class="field-hint">Only you, the owner, can manage staff. Changes apply on their next click.</p>
+        </section>
+    </aside>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Changing a role saves straight away; removing access asks first
+document.querySelectorAll('.staff-change select').forEach(function (select) {
+    select.addEventListener('change', function () {
+        var name = select.dataset.name;
+        var question = select.value === 'remove'
+            ? 'Remove ' + name + '’s staff access? They become a normal customer.'
+            : 'Change ' + name + '’s role to ' + select.options[select.selectedIndex].text + '?';
+        if (!confirm(question)) {
+            select.value = select.dataset.current;
+            return;
+        }
+        select.form.submit();
+    });
+});
+</script>
+{% endblock %}

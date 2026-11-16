@@ -1,0 +1,824 @@
+/* =========================================================
+   My Profile (templates/profile/profile.html)
+   ========================================================= */
+
+.pf {
+  display: grid;
+  gap: 16px;
+}
+
+/* ---- Header */
+.pf-header {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--card);
+}
+
+.pf-avatar {
+  width: 84px;
+  height: 84px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.pf-avatar-initial {
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 34px;
+  font-weight: 700;
+}
+
+.pf-who {
+  flex: 1;
+  min-width: 0;
+}
+
+.pf-name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pf-name-row h1 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.2;
+}
+
+.pf-role {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft, #F3E2D7);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pf-role-artist { background: var(--sage-soft); color: var(--sage-text); }
+
+.pf-handle {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.pf-handle i { font-size: 12px; }
+
+.pf-dot { margin: 0 6px; }
+
+.pf-bio {
+  margin: 8px 0 0;
+  max-width: 60ch;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.pf-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* ---- Buttons */
+.pf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 0.2s ease, filter 0.2s ease;
+}
+
+.pf-btn:hover { border-color: var(--accent); }
+
+.pf-btn-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.pf-btn-primary:hover { filter: brightness(1.06); }
+
+.pf-btn-sm {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.pf-btn-ghost {
+  background: transparent;
+  color: var(--muted);
+}
+
+.pf-btn-ghost:hover {
+  color: #b42318;
+  border-color: #e4a39b;
+}
+
+.pf-link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---- Slim notices */
+.pf-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 13.5px;
+}
+
+.pf-notice > i,
+.pf-notice summary > i:first-child {
+  color: var(--accent-text);
+}
+
+.pf-notice > span { flex: 1; }
+
+.pf-notice form { margin: 0; }
+
+.pf-notice-alert {
+  border-color: #e4a39b;
+  background: #fdf1ef;
+}
+
+.pf-apply {
+  display: block;
+}
+
+.pf-apply summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.pf-apply summary::-webkit-details-marker { display: none; }
+
+.pf-apply summary > span { flex: 1; }
+
+.pf-apply-arrow {
+  font-size: 11px;
+  color: var(--muted);
+  transition: transform 0.2s ease;
+}
+
+.pf-apply[open] .pf-apply-arrow { transform: rotate(180deg); }
+
+.pf-apply .artist-apply-form { margin-top: 12px; }
+
+/* ---- Tabs with counts */
+.pf-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pf-tabs::-webkit-scrollbar { display: none; }
+
+.pf-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.pf-tab i { font-size: 12px; }
+
+.pf-tab:hover { color: var(--text); }
+
+.pf-tab.active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.pf-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-alt, #EAE0D4);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.pf-tab.active .pf-count {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.pf-panel { padding-top: 6px; }
+
+.pf-panel[hidden] { display: none; }
+
+/* ---- My Collection */
+.pf-designs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 16px;
+}
+
+.pf-design {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.pf-design:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(73, 51, 38, 0.1);
+}
+
+.pf-design-thumb {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 5;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 28px;
+}
+
+.pf-design-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 12px;
+}
+
+.pf-design-body {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px 14px;
+}
+
+.pf-design-body h3 {
+  margin: 0;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pf-design-body p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pf-design-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pf-design-actions .pf-btn-primary { flex: 1; }
+
+.pf-design-actions form { margin: 0; }
+
+/* ---- Small screens */
+@media (max-width: 760px) {
+  .pf-header {
+    flex-wrap: wrap;
+    padding: 18px;
+  }
+
+  .pf-avatar { width: 64px; height: 64px; }
+
+  .pf-actions {
+    width: 100%;
+  }
+
+  .pf-actions .pf-btn { flex: 1; }
+
+  .pf-notice { flex-wrap: wrap; }
+}
+
+/* Every thumbnail the same size whatever the picture's shape */
+.pf-design-thumb {
+  position: relative;
+  overflow: hidden;
+}
+
+.pf-design-thumb img {
+  position: absolute;
+  inset: 0;
+}
+
+.pf .profile-section {
+  margin: 0;
+  padding-top: 4px;
+}
+
+
+/* =========================================================
+   Layout: side menu + profile
+   ========================================================= */
+
+.pf-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  padding: 24px 0 56px;
+}
+
+.pf-layout .profile-page.pf {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  gap: 18px;
+}
+
+/* ---- Side menu */
+.pf-side {
+  position: sticky;
+  top: 100px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-right: 18px;
+  border-right: 1px solid var(--border);
+}
+
+.pf-side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pf-side-nav a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background 0.2s ease;
+}
+
+.pf-side-nav a i {
+  width: 20px;
+  color: var(--accent-text);
+  font-size: 16px;
+  text-align: center;
+}
+
+.pf-side-nav a:hover {
+  background: var(--card);
+}
+
+.pf-side-nav a.active {
+  background: var(--accent-soft, #F3E2D7);
+  font-weight: 600;
+}
+
+/* =========================================================
+   Banner
+   ========================================================= */
+
+.pf-hero {
+  position: relative;
+  overflow: hidden;
+  min-height: 230px;
+  display: flex;
+  align-items: center;
+  padding: 26px 30px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background:
+    linear-gradient(100deg, rgba(251, 241, 232, 0.96) 0%, rgba(251, 241, 232, 0.75) 45%, rgba(251, 241, 232, 0) 75%),
+    linear-gradient(120deg, #F6E3D3 0%, #F0D6C2 55%, #E9C7AE 100%);
+}
+
+/* Uploaded cover: the left side stays readable behind the name */
+.pf-hero.has-cover {
+  background-position: center;
+  background-size: cover;
+}
+
+.pf-hero.has-cover::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, rgba(251, 241, 232, 0.94) 0%, rgba(251, 241, 232, 0.7) 45%, rgba(251, 241, 232, 0) 75%);
+}
+
+/* Soft shapes when there is no cover */
+.pf-blob {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.pf-blob-1 {
+  top: -70px;
+  left: 30%;
+  width: 260px;
+  height: 140px;
+  background: rgba(166, 173, 138, 0.35);
+}
+
+.pf-blob-2 {
+  top: -40px;
+  right: 22%;
+  width: 300px;
+  height: 160px;
+  background: rgba(201, 143, 112, 0.35);
+}
+
+.pf-blob-3 {
+  right: -60px;
+  bottom: -90px;
+  width: 360px;
+  height: 260px;
+  background: rgba(166, 173, 138, 0.4);
+}
+
+.pf-spark {
+  position: absolute;
+  color: var(--accent);
+  pointer-events: none;
+}
+
+.pf-spark-1 { top: 22px; left: 46%; font-size: 18px; opacity: 0.7; }
+.pf-spark-2 { top: 40px; right: 14%; font-size: 26px; }
+.pf-spark-3 { bottom: 34px; right: 34%; font-size: 20px; opacity: 0.8; }
+
+.pf-hero-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  min-width: 0;
+}
+
+/* Cover buttons, top right */
+.pf-cover-tools {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+}
+
+.pf-cover-tools form {
+  margin: 0;
+}
+
+.pf-cover-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 252, 248, 0.88);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(73, 51, 38, 0.15);
+}
+
+.pf-cover-btn:hover {
+  background: #fff;
+}
+
+.pf-cover-btn:focus-within,
+.pf-photo-btn:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Photo with the pencil button */
+.pf-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.pf-avatar-wrap form {
+  margin: 0;
+}
+
+.pf-hero .pf-avatar {
+  width: 160px;
+  height: 160px;
+  border: 6px solid #fff;
+  box-shadow: 0 8px 22px rgba(73, 51, 38, 0.16);
+}
+
+.pf-hero .pf-avatar-initial {
+  font-size: 60px;
+}
+
+.pf-photo-btn {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--text);
+  font-size: 15px;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(73, 51, 38, 0.18);
+  transition: transform 0.2s ease;
+}
+
+.pf-photo-btn:hover {
+  transform: scale(1.06);
+}
+
+.pf-hero .pf-name-row h1 {
+  font-size: 34px;
+}
+
+.pf-hero .pf-role {
+  padding: 4px 12px;
+  font-size: 13px;
+}
+
+.pf-hero .pf-handle {
+  margin-top: 6px;
+  font-size: 17px;
+}
+
+.pf-hero .pf-dot {
+  margin: 0 8px;
+}
+
+.pf-hero .pf-bio {
+  margin-top: 10px;
+  font-size: 17px;
+}
+
+/* =========================================================
+   Stats row
+   ========================================================= */
+
+.pf-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 0;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--card);
+}
+
+.pf-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 28px;
+  border-right: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.pf-stat:hover .pf-stat-label {
+  color: var(--accent-text);
+}
+
+.pf-stat-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.pf-stat-label i {
+  color: var(--accent-text);
+  font-size: 17px;
+}
+
+.pf-stat strong {
+  padding-left: 2px;
+  font-size: 24px;
+  line-height: 1.1;
+}
+
+.pf-verify {
+  margin: 0 0 0 auto;
+}
+
+.pf-verify button {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+  padding: 12px 18px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pf-verify button:hover {
+  border-color: var(--accent);
+}
+
+.pf-verify button > i:first-child {
+  color: var(--accent-text);
+  font-size: 15px;
+}
+
+.pf-verify button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* =========================================================
+   Pill tabs
+   ========================================================= */
+
+.pf-layout .pf-tabs {
+  gap: 10px;
+  margin-top: 4px;
+  padding-bottom: 14px;
+}
+
+.pf-layout .pf-tab {
+  gap: 10px;
+  padding: 12px 24px;
+  margin-bottom: 0;
+  border-bottom: 0;
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.pf-layout .pf-tab i {
+  color: var(--accent-text);
+  font-size: 16px;
+}
+
+.pf-layout .pf-tab:hover {
+  background: var(--card);
+}
+
+.pf-layout .pf-tab.active {
+  background: #8A5A3E;
+  color: #fff;
+}
+
+.pf-layout .pf-tab.active i {
+  color: #fff;
+}
+
+/* Empty tabs: a soft card, like the design */
+.pf-layout .empty-profile {
+  padding: 56px 24px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--card);
+}
+
+.pf-layout .empty-profile a {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 26px;
+  border-radius: 999px;
+  background: #8A5A3E;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* =========================================================
+   Smaller screens
+   ========================================================= */
+
+@media (max-width: 1100px) {
+  .pf-verify {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .pf-layout {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .pf-side {
+    position: static;
+    min-height: 0;
+    padding: 0 0 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .pf-side-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .pf-side-nav a {
+    flex-shrink: 0;
+    padding: 9px 14px;
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 700px) {
+  .pf-hero {
+    padding: 64px 18px 22px;
+  }
+
+  .pf-hero-body {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .pf-hero .pf-avatar {
+    width: 120px;
+    height: 120px;
+  }
+
+  .pf-hero .pf-name-row {
+    justify-content: center;
+  }
+
+  .pf-hero .pf-name-row h1 {
+    font-size: 26px;
+  }
+
+  .pf-stat {
+    flex: 1 1 33%;
+    padding: 4px 14px;
+    border-right: 0;
+  }
+
+  .pf-layout .pf-tab {
+    padding: 10px 16px;
+    font-size: 14px;
+  }
+}

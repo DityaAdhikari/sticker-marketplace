@@ -1,0 +1,89 @@
+{% extends "admin/base.html" %}
+{% from "components/order_status.html" import payment_pill, fulfilment_pill %}
+
+{% block title %}Search | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}<span>Search</span>{% endblock %}
+
+{% block page_title %}{{ 'Results for “' ~ q ~ '”' if q else 'Search' }}{% endblock %}
+
+{% block content %}
+
+{% if not q %}
+    <p class="card-empty">Type an order number (SN-120), an email, a name, a product or an artist in the search bar.</p>
+{% elif not total %}
+    <p class="card-empty">Nothing matches “{{ q }}”.</p>
+{% else %}
+<div class="search-results">
+
+    {% if results.orders %}
+    <section class="card card-flush">
+        <div class="card-head"><div class="card-title"><span class="card-icon"><i class="fa-solid fa-cart-shopping"></i></span><h2>Orders</h2></div></div>
+        <ul class="search-list">
+            {% for order in results.orders %}
+                <li>
+                    <a href="{{ url_for('payments.admin_order_detail', order_id=order.id) }}">
+                        <strong>SN-{{ order.id }}</strong>
+                        <span>{{ order.user.name }} · {{ order.total_paisa|paisa }} · {{ order.created_at|npt(false) }}</span>
+                    </a>
+                    <span>{{ fulfilment_pill(order) }} {{ payment_pill(order) }}</span>
+                </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    {% if results.users %}
+    <section class="card card-flush">
+        <div class="card-head"><div class="card-title"><span class="card-icon"><i class="fa-regular fa-user"></i></span><h2>People</h2></div></div>
+        <ul class="search-list">
+            {% for user in results.users %}
+                <li>
+                    <a href="{{ url_for('admin_user_detail', user_id=user.id) }}">
+                        <strong>{{ user.name }}</strong>
+                        <span>{{ user.email }}</span>
+                    </a>
+                    <span class="tag">{{ user.role|capitalize }}</span>
+                </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    {% if results.products %}
+    <section class="card card-flush">
+        <div class="card-head"><div class="card-title"><span class="card-icon"><i class="fa-solid fa-note-sticky"></i></span><h2>Products</h2></div></div>
+        <ul class="search-list">
+            {% for sticker in results.products %}
+                <li>
+                    <a href="{{ url_for('admin_product_edit', sticker_id=sticker.id) }}">
+                        <strong>{{ sticker.name }}</strong>
+                        <span>{{ sticker.artist.display_name }} · {{ sticker.price|rupees }}</span>
+                    </a>
+                    <span class="tag">{{ sticker.category.name if sticker.category else '—' }}</span>
+                </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    {% if results.artists %}
+    <section class="card card-flush">
+        <div class="card-head"><div class="card-title"><span class="card-icon"><i class="fa-solid fa-palette"></i></span><h2>Artists</h2></div></div>
+        <ul class="search-list">
+            {% for artist in results.artists %}
+                <li>
+                    <a href="{{ url_for('admin_artist_detail', artist_id=artist.id) }}">
+                        <strong>{{ artist.display_name }}</strong>
+                        <span>{{ artist.handle or 'No handle' }}</span>
+                    </a>
+                </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+</div>
+{% endif %}
+
+{% endblock %}

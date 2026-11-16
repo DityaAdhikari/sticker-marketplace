@@ -1,0 +1,526 @@
+/* =========================================================
+   Artist product form (templates/artist/product_form.html)
+   Same layout as the admin product editor, in the shop's colours
+   ========================================================= */
+
+.af {
+  width: 90%;
+  max-width: 1200px;
+  margin: 24px auto 60px;
+}
+
+.af-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: 18px;
+}
+
+.af-back {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.af-back:hover { color: var(--accent-text); }
+
+.af-head h1 {
+  margin: 0;
+  font-size: 28px;
+}
+
+.af-status {
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.af-status-pending { background: #FBEFD9; color: #8A5A12; }
+.af-status-approved { background: var(--sage-soft); color: var(--sage-text); }
+.af-status-rejected { background: #FCE8E5; color: #A3352A; }
+
+.af-note {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 14px;
+}
+
+.af-note-alert {
+  border-color: #E8B4AC;
+  background: #FDF1EF;
+  color: #7A2E25;
+}
+
+/* ---- Two columns: form, then preview + actions */
+.af-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 20px;
+  align-items: start;
+}
+
+.af-main,
+.af-side {
+  display: grid;
+  gap: 20px;
+}
+
+.af-side {
+  position: sticky;
+  top: 100px;
+}
+
+.af-card {
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.af-card h2 {
+  margin: 0 0 14px;
+  font-size: 17px;
+}
+
+.af-sub {
+  margin: -8px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ---- Fields */
+.af-field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.af-field label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.af-field input,
+.af-field select,
+.af-field textarea {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.af-field textarea {
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.af-field input:focus,
+.af-field select:focus,
+.af-field textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.af-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.af-row-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.af-hint {
+  margin: -6px 0 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.af-field .af-hint { margin: 0; }
+
+/* ---- Errors: red field, label and message */
+.af-field [aria-invalid="true"],
+.af-main-image.has-error,
+.af-slot.has-error {
+  border-color: #D93025 !important;
+  background-color: #FDF1EF;
+}
+
+.af-field:has([aria-invalid="true"]) > label { color: #B42318; }
+
+.af-error {
+  margin: 6px 0 0;
+  color: #B42318;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.af-error::before {
+  content: "\f06a";
+  margin-right: 6px;
+  font-family: "Font Awesome 6 Free";
+  font-weight: 900;
+}
+
+/* ---- Images: main + four slots */
+.af-media {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  max-width: 560px;
+}
+
+.af-main-image,
+.af-slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.af-main-image:hover,
+.af-slot:hover { border-color: var(--accent); }
+
+.af-main-image img,
+.af-slot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 10px;
+}
+
+.af-empty {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  text-align: center;
+}
+
+.af-empty i { font-size: 26px; margin-bottom: 4px; }
+.af-empty strong { color: var(--text); font-size: 14px; }
+.af-empty small { font-size: 12px; }
+
+.af-change {
+  position: absolute;
+  bottom: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.af-main-image:hover .af-change { opacity: 1; }
+
+.af-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.af-slot.filled { border-style: solid; }
+.af-slot.filled > i { display: none; }
+
+.af-remove {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.af-slot:has(input[type="checkbox"]:checked) img { opacity: 0.3; }
+
+/* ---- Shop preview */
+.af-preview {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.af-preview-media {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 28px;
+}
+
+.af-preview-media img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 14px;
+}
+
+.af-preview-body {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px 14px;
+}
+
+.af-preview-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.af-preview-title i { color: var(--muted); }
+
+.af-preview-price {
+  margin: 0;
+  font-weight: 700;
+}
+
+.af-preview-artist {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.af-preview-buy {
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ---- Buttons */
+.af-actions {
+  display: grid;
+  gap: 10px;
+}
+
+.af-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.af-btn:hover { border-color: var(--accent); }
+
+.af-btn-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.af-btn-primary:hover { filter: brightness(1.06); }
+
+@media (max-width: 900px) {
+  .af-form { grid-template-columns: minmax(0, 1fr); }
+  .af-side { position: static; }
+}
+
+@media (max-width: 560px) {
+  .af-row,
+  .af-row-3 { grid-template-columns: minmax(0, 1fr); }
+  .af-media { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* =========================================================
+   Artist dashboard (templates/artist/dashboard.html)
+   ========================================================= */
+
+.ad-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.ad-head h1 {
+  margin: 0;
+  font-size: 28px;
+}
+
+.ad-head p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+
+.ad-head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ad-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.ad-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  font-size: 14px;
+}
+
+.ad-stat strong { font-size: 18px; }
+.ad-stat span { color: var(--muted); }
+
+.ad-tone-live { color: #4C7A3A; }
+.ad-tone-review { color: #B7791F; }
+.ad-tone-rejected { color: #C0392B; }
+.ad-tone-likes { color: var(--accent-text); }
+
+.ad-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.ad-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ad-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(73, 51, 38, 0.1);
+}
+
+.ad-thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  background: var(--surface);
+}
+
+.ad-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 14px;
+}
+
+.ad-thumb .af-status {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+}
+
+.ad-body {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px 14px;
+}
+
+.ad-body h3 {
+  margin: 0;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ad-meta {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ad-meta span:first-child {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ad-note {
+  margin: 4px 0 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #FDF1EF;
+  color: #7A2E25;
+  font-size: 12px;
+}
+
+.ad-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ad-actions .af-btn:first-child { flex: 1; }
+.ad-actions form { margin: 0; }
+
+.ad-btn-sm {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.ad-btn-ghost { color: var(--muted); }
+
+.ad-btn-ghost:hover {
+  color: #B42318;
+  border-color: #E4A39B;
+}

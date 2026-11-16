@@ -35,6 +35,13 @@
                 Privacy
             </button>
 
+            {% if user.role not in ("artist", "admin") %}
+            <button type="button" class="settings-link {{ 'active' if active_tab == 'artist' }}" data-tab="artist">
+                <i class="fa-solid fa-palette"></i>
+                Sell on StickerNest
+            </button>
+            {% endif %}
+
             <a href="{{ url_for('contact') }}" class="settings-link settings-link-help">
                 <i class="fa-solid fa-envelope"></i>
                 Contact us
@@ -244,6 +251,46 @@
                     </a>
                 </div>
             </section>
+
+
+            {% if user.role not in ("artist", "admin") %}
+            {% set application = user.artist_account %}
+            <section id="artist" class="{{ 'active-section' if active_tab == 'artist' }}">
+                <h2>Sell on StickerNest</h2>
+                <p>Apply to become an artist and sell your stickers in the shop.</p>
+
+                {% if application and application.status == "pending" %}
+                    <div class="settings-block">
+                        <h3><i class="fa-solid fa-hourglass-half"></i> Application under review</h3>
+                        <p class="settings-hint">We'll update you here once our team has checked it.</p>
+                    </div>
+                {% else %}
+                    {% if application and application.status == "rejected" %}
+                        <div class="settings-block">
+                            <h3>Your application wasn't approved</h3>
+                            <p class="settings-hint">{{ application.rejection_reason or "" }} You can apply again below.</p>
+                        </div>
+                    {% endif %}
+
+                    <form method="POST" action="{{ url_for('apply_artist') }}" class="artist-apply-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                        <label for="apply-note">About your work</label>
+                        <textarea id="apply-note" name="note" rows="4" maxlength="1000"
+                                  placeholder="What kind of stickers do you make?">{{ application.application_note if application and application.application_note }}</textarea>
+
+                        <label for="apply-portfolio">Portfolio link <small>(optional)</small></label>
+                        <input type="url" id="apply-portfolio" name="portfolio_url" maxlength="255"
+                               placeholder="https://instagram.com/yourname"
+                               value="{{ application.portfolio_url if application and application.portfolio_url }}">
+
+                        <button type="submit">
+                            {{ 'Apply again' if application and application.status == 'rejected' else 'Send application' }}
+                        </button>
+                    </form>
+                {% endif %}
+            </section>
+            {% endif %}
 
         </main>
 

@@ -1,0 +1,96 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Categories | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}<a href="{{ url_for('admin_stickers') }}">Products</a><span>Categories</span>{% endblock %}
+
+{% block page_title %}Categories{% endblock %}
+
+{% macro icon_picker(name_prefix, current) -%}
+    <div class="icon-picker" role="radiogroup" aria-label="Icon">
+        {% for icon in icons %}
+            <label title="{{ icon.split('fa-')[-1]|replace('-', ' ') }}">
+                <input type="radio" name="icon" value="{{ icon }}" {{ 'checked' if icon == current }}>
+                <span><i class="{{ icon }}"></i></span>
+            </label>
+        {% endfor %}
+    </div>
+{%- endmacro %}
+
+{% block content %}
+
+<div class="staff-layout">
+
+    <section class="card card-flush">
+        <div class="user-table-wrapper">
+            <table class="user-table">
+                <thead>
+                    <tr><th>Category</th><th class="num">In the shop</th><th class="num">All products</th><th><span class="visually-hidden">Actions</span></th></tr>
+                </thead>
+                <tbody>
+                    {% for category in categories %}
+                        {% set total = totals.get(category.id, 0) %}
+                        <tr>
+                            <td>
+                                <div class="table-identity">
+                                    <span class="category-icon"><i class="{{ category.icon or 'fa-solid fa-tag' }}"></i></span>
+                                    <a href="{{ url_for('admin_stickers', status='all', category=category.id) }}" class="table-primary">{{ category.name }}</a>
+                                </div>
+                            </td>
+                            <td class="num">{{ live.get(category.id, 0) }}</td>
+                            <td class="num">{{ total }}</td>
+                            <td class="row-actions">
+                                <details class="action-disclosure category-edit">
+                                    <summary class="btn btn-outline btn-sm">Edit</summary>
+                                    <div class="category-edit-panel">
+                                        <form method="POST" action="{{ url_for('admin_category_edit', category_id=category.id) }}" class="stack-form">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <div class="field">
+                                                <label for="cat-name-{{ category.id }}">Name</label>
+                                                <input type="text" id="cat-name-{{ category.id }}" name="name" maxlength="50" required value="{{ category.name }}">
+                                                {% if has_image.get(category.name) %}
+                                                    <p class="field-hint">Renaming removes this category's picture on the home page.</p>
+                                                {% endif %}
+                                            </div>
+                                            {{ icon_picker('edit', category.icon or 'fa-solid fa-tag') }}
+                                            <button type="submit" class="btn btn-primary btn-sm">Save</button>
+                                        </form>
+                                        {% if not total %}
+                                            <form method="POST" action="{{ url_for('admin_category_delete', category_id=category.id) }}"
+                                                  data-confirm="Delete the category &quot;{{ category.name }}&quot;?" onsubmit="return confirm(this.dataset.confirm);">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                <button type="submit" class="link-btn plain-btn danger-link"><i class="fa-regular fa-trash-can"></i> Delete category</button>
+                                            </form>
+                                        {% else %}
+                                            <p class="field-hint">Has products, so it can't be deleted. Move them to another category first.</p>
+                                        {% endif %}
+                                    </div>
+                                </details>
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="4" class="empty-users">No categories yet. Add the first one.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <aside class="staff-side">
+        <section class="card form-card">
+            <h2>Add category</h2>
+            <form method="POST" action="{{ url_for('admin_category_new') }}" class="stack-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="field">
+                    <label for="cat-new">Name</label>
+                    <input type="text" id="cat-new" name="name" maxlength="50" required placeholder="e.g. Festivals">
+                </div>
+                <span class="field-label">Icon</span>
+                {{ icon_picker('new', 'fa-solid fa-tag') }}
+                <button type="submit" class="btn btn-primary btn-block"><i class="fa-solid fa-plus"></i> Add category</button>
+            </form>
+        </section>
+    </aside>
+</div>
+
+{% endblock %}

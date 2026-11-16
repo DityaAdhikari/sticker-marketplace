@@ -35,6 +35,8 @@ EVENT_LABELS = {
     "reset_sent": "Password reset link sent",
     "email_marked_verified": "Email marked verified",
     "signed_out_everywhere": "Signed out of all devices",
+    "staff_role": "Staff role changed",
+    "staff_removed": "Staff access removed",
 }
 
 

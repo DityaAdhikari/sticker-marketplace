@@ -1,5 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
+import ProfileMenu from './ProfileMenu.jsx'
+import LibraryPanel from './LibraryPanel.jsx'
+import { Pop, SleepyCat, Sparkle, StickerPair } from './Illustrations.jsx'
 import {
   BLEED_MM,
   EXPORT_DPI,
@@ -205,6 +208,39 @@ function NumberField({ label, value, onCommit, min, max, step = 0.5, suffix }) {
   )
 }
 
+// A collapsible group in Sticker properties: the numbered title is always
+// shown; clicking it opens the controls underneath
+function PropertySection({ number, title, open, onToggle, children }) {
+  return (
+    <section className={`control-section collapsible${open ? ' open' : ''}`}>
+      <button type="button" className="section-toggle" aria-expanded={open} onClick={onToggle}>
+        <span className="section-number">{number}</span>
+        <span className="section-title">{title}</span>
+        <i className="fa-solid fa-chevron-down section-arrow" aria-hidden="true"></i>
+      </button>
+      {open && <div className="section-body">{children}</div>}
+    </section>
+  )
+}
+
+function useDismiss(ref, open, setOpen) {
+  useEffect(() => {
+    if (!open) return undefined
+    function onClick(event) {
+      if (ref.current && !ref.current.contains(event.target)) setOpen(false)
+    }
+    function onKey(event) {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onClick)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onClick)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [ref, open, setOpen])
+}
+
 function Toggle({ label, checked, onChange }) {
   return (
     <label className="check-row">
@@ -258,7 +294,14 @@ function App() {
 
   const [spriteCache] = useState(createSpriteCache)
   const [stickers, setStickers] = useState([])
-  const [selectedId, setSelectedId] = useState(null)
+  // Selected sticker ids. One id: the properties panel edits it; several:
+  // they move, duplicate and delete together.
+  const [selection, setSelection] = useState([])
+  const setSelectedId = useCallback((id) => setSelection(id == null ? [] : [id]), [])
+  // Drag-a-box selection on the sheet, in page units
+  const [marquee, setMarquee] = useState(null)
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  const closeLibrary = useCallback(() => setLibraryOpen(false), [])
   const [sheet, setSheet] = useState(DEFAULT_SHEET)
   const [lockRatio, setLockRatio] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -268,13 +311,23 @@ function App() {
 
   // Flask account state. `undefined` while loading, `null` when logged out.
   const [user, setUser] = useState(undefined)
+  const [sheetOptionsOpen, setSheetOptionsOpen] = useState(false)
+  const sheetOptionsRef = useRef(null)
+  const [draftMenuOpen, setDraftMenuOpen] = useState(false)
+  // Sticker properties: all sections start closed; one open at a time
+  const [openSection, setOpenSection] = useState(null)
+  const toggleSection = (name) => setOpenSection((current) => (current === name ? null : name))
+  const draftMenuRef = useRef(null)
+  const [printMenuOpen, setPrintMenuOpen] = useState(false)
+  const printMenuRef = useRef(null)
   const [apiOffline, setApiOffline] = useState(false)
   const [designs, setDesigns] = useState([])
   const [currentDesign, setCurrentDesign] = useState(null)
   const [designTitle, setDesignTitle] = useState('My sticker sheet')
 
-  const selectedSticker =
-    stickers.find((sticker) => sticker.id === selectedId) ?? null
+  const selectedStickers = stickers.filter((sticker) => selection.includes(sticker.id))
+  const selectedId = selectedStickers.length === 1 ? selectedStickers[0].id : null
+  const selectedSticker = selectedStickers.length === 1 ? selectedStickers[0] : null
   const selectedIndex = stickers.findIndex((sticker) => sticker.id === selectedId)
   const sheetBackground = sheet.transparent ? null : sheet.color
 
@@ -304,13 +357,19 @@ function App() {
 
     drawPage(canvas, stickers, {
       page,
-      activeId: selectedId,
+      activeIds: selection,
+      marquee,
       guides: true,
       background: sheetBackground,
       spriteCache,
     })
     spriteCache.prune(new Set(stickers.map((sticker) => sticker.id)))
-  }, [stickers, selectedId, sheetBackground, spriteCache, page])
+  }, [stickers, selection, marquee, sheetBackground, spriteCache, page])
+
+  // The header menus close on an outside click or Escape
+  useDismiss(sheetOptionsRef, sheetOptionsOpen, setSheetOptionsOpen)
+  useDismiss(draftMenuRef, draftMenuOpen, setDraftMenuOpen)
+  useDismiss(printMenuRef, printMenuOpen, setPrintMenuOpen)
 
   useEffect(() => {
     getCurrentUser()
@@ -327,6 +386,20 @@ function App() {
     listDesigns()
       .then(setDesigns)
       .catch((error) => setMessage(error.message))
+  }, [user])
+
+  // "Open in Studio" from My Collection on the profile links to
+  // /studio/?design=<id>: open that sheet once the account is known, then
+  // tidy the address so a reload doesn't reopen it over new work
+  const requestedDesign = useRef(new URLSearchParams(window.location.search).get('design'))
+  useEffect(() => {
+    const id = Number(requestedDesign.current)
+    if (!user || !id) return
+    requestedDesign.current = null
+    window.history.replaceState(null, '', window.location.pathname)
+    openDesign(id)
+    // openDesign is recreated each render; this should run once per user load
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
   // Upload several image files at once.
@@ -350,53 +423,77 @@ function App() {
       setMessage('Some files were skipped. Use PNG, JPG or WebP up to 5 MB each.')
     }
 
-    let added = 0
+    const added = []
 
     for (const file of validFiles) {
       try {
         const originalUrl = await fileToDataURL(file)
-        const image = await loadImage(originalUrl)
-
-        // Start stickers in a staggered arrangement.
-        const id = nextId.current++
-        const scale = Math.min(1, 130 / image.naturalWidth, 180 / image.naturalHeight)
-        const width = image.naturalWidth * scale
-        const height = image.naturalHeight * scale
-
-        const x = 28 + ((id - 1) % 3) * 28
-        const y = Math.min(35 + ((id - 1) % 8) * 58, page.height - height - 18)
-
-        setStickers((current) => [
-          ...current,
-          {
-            id,
-            kind: 'image',
-            name: file.name,
-            originalUrl,
-            original: image,
-            source: image,
-            crop: { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight },
-            cutout: { enabled: false, tolerance: 40 },
-            x: Math.max(0, Math.min(x, page.width - width - 18)),
-            y: Math.max(0, y),
-            width,
-            height,
-            rotation: 0,
-            ...defaultEffects(),
-          },
-        ])
-
-        setSelectedId(id)
-        added += 1
+        added.push(placeImage(await loadImage(originalUrl), file.name, originalUrl))
       } catch (error) {
         console.error(`Failed to upload ${file.name}:`, error)
         setMessage(`Could not load ${file.name}.`)
       }
     }
 
-    if (added > 0 && added === validFiles.length) {
-      setMessage(`${added} image(s) added to your sheet.`)
+    setSelection(added)
+    if (added.length > 0 && added.length === validFiles.length) {
+      setMessage(`${added.length} image(s) added to your sheet.`)
     }
+  }
+
+  // Put a loaded image on the sheet as a new sticker; returns its id.
+  function placeImage(image, name, originalUrl) {
+    // Start stickers in a staggered arrangement.
+    const id = nextId.current++
+    const scale = Math.min(1, 130 / image.naturalWidth, 180 / image.naturalHeight)
+    const width = image.naturalWidth * scale
+    const height = image.naturalHeight * scale
+
+    const x = 28 + ((id - 1) % 3) * 28
+    const y = Math.min(35 + ((id - 1) % 8) * 58, page.height - height - 18)
+
+    setStickers((current) => [
+      ...current,
+      {
+        id,
+        kind: 'image',
+        name,
+        originalUrl,
+        original: image,
+        source: image,
+        crop: { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight },
+        cutout: { enabled: false, tolerance: 40 },
+        x: Math.max(0, Math.min(x, page.width - width - 18)),
+        y: Math.max(0, y),
+        width,
+        height,
+        rotation: 0,
+        ...defaultEffects(),
+      },
+    ])
+    return id
+  }
+
+  // Images picked in the library. They're already on the server, so saving
+  // the sheet later doesn't upload them again.
+  function addLibraryImages(images) {
+    if (!images.length) return
+    return runTask(async () => {
+      const results = await Promise.allSettled(images.map((item) => loadImage(item.url)))
+      const added = []
+      results.forEach((result, index) => {
+        if (result.status === 'fulfilled') {
+          added.push(placeImage(result.value, images[index].name, images[index].url))
+        }
+      })
+      setSelection(added)
+      setLibraryOpen(false)
+      const failed = images.length - added.length
+      setMessage(
+        `${added.length} image${added.length === 1 ? '' : 's'} added to your sheet.` +
+          (failed ? ` ${failed} could not be loaded.` : ''),
+      )
+    }, 'Could not add those images.')
   }
 
   async function addText() {
@@ -449,9 +546,10 @@ function App() {
     )
   }
 
+  // Returns false when the background couldn't be removed.
   function applyCutout(id, cutout) {
     const sticker = stickersRef.current.find((item) => item.id === id)
-    if (!sticker || sticker.kind !== 'image') return
+    if (!sticker || sticker.kind !== 'image') return false
 
     const { w, h } = sourceSize(sticker.original)
     let source = sticker.original
@@ -461,7 +559,7 @@ function App() {
       const result = removeBackground(sticker.original, cutout.tolerance)
       if (!result) {
         setMessage('That tolerance removes the whole image. Try a lower value.')
-        return
+        return false
       }
       source = result.canvas
       crop = result.crop
@@ -469,6 +567,59 @@ function App() {
 
     updateSticker(id, { cutout, ...refitCrop(sticker, source, crop) })
     setMessage(cutout.enabled ? 'Background removed.' : 'Original image restored.')
+    return true
+  }
+
+  // Shortcut B: remove (or restore) the background of every selected image.
+  // If any of them still has its background, all get it removed.
+  function toggleBackgrounds() {
+    const images = selectedStickers.filter((sticker) => sticker.kind === 'image')
+    if (!images.length) {
+      setMessage(
+        selectedStickers.length
+          ? 'Background removal works on images, not text.'
+          : 'Select stickers first (Ctrl+A selects all).',
+      )
+      return
+    }
+
+    const enable = images.some((sticker) => !sticker.cutout.enabled)
+    const failed = images.filter(
+      (sticker) => !applyCutout(sticker.id, { ...sticker.cutout, enabled: enable }),
+    ).length
+    const done = images.length - failed
+    const noun = (n) => `${n} sticker${n === 1 ? '' : 's'}`
+    setMessage(
+      (enable ? `Background removed from ${noun(done)}.` : `Original background restored on ${noun(done)}.`) +
+        (failed ? ` ${noun(failed)} couldn't be changed; try a lower tolerance.` : ''),
+    )
+  }
+
+  // Shortcut C: die-cut outline (cutline) on or off for every selected sticker
+  function toggleCutlines() {
+    if (!selectedStickers.length) {
+      setMessage('Select stickers first (Ctrl+A selects all).')
+      return
+    }
+
+    const enable = selectedStickers.some((sticker) => !sticker.outline.enabled)
+    const ids = new Set(selectedStickers.map((sticker) => sticker.id))
+    setStickers((current) =>
+      current.map((sticker) =>
+        ids.has(sticker.id) ? { ...sticker, outline: { ...sticker.outline, enabled: enable } } : sticker,
+      ),
+    )
+    const n = ids.size
+    setMessage(`Cutline ${enable ? 'added to' : 'removed from'} ${n} sticker${n === 1 ? '' : 's'}.`)
+  }
+
+  function selectAll() {
+    if (!stickers.length) {
+      setMessage('Add some stickers first.')
+      return
+    }
+    setSelection(stickers.map((sticker) => sticker.id))
+    setMessage(`All ${stickers.length} stickers selected.`)
   }
 
   function changeTolerance(tolerance) {
@@ -576,43 +727,78 @@ function App() {
       )
     })
 
+    const additive = event.shiftKey || event.ctrlKey || event.metaKey
+    event.currentTarget.setPointerCapture(event.pointerId)
+
+    // Empty space: drag a box to select (Shift/Ctrl adds to the selection)
     if (!hit) {
-      setSelectedId(null)
+      const base = additive ? selection : []
+      if (!additive) setSelection([])
+      dragRef.current = { mode: 'box', start: point, base }
+      setMarquee({ x0: point.x, y0: point.y, x1: point.x, y1: point.y })
       return
     }
 
-    setSelectedId(hit.id)
-    dragRef.current = {
-      id: hit.id,
-      startX: point.x,
-      startY: point.y,
-      originalX: hit.x,
-      originalY: hit.y,
+    // Shift/Ctrl-click adds or removes one sticker
+    if (additive) {
+      setSelection((current) =>
+        current.includes(hit.id) ? current.filter((id) => id !== hit.id) : [...current, hit.id],
+      )
+      return
     }
 
-    event.currentTarget.setPointerCapture(event.pointerId)
+    // Dragging a sticker that's part of a group moves the whole group
+    const group = selection.includes(hit.id) ? selection : [hit.id]
+    if (!selection.includes(hit.id)) setSelection([hit.id])
+
+    dragRef.current = {
+      mode: 'move',
+      startX: point.x,
+      startY: point.y,
+      origins: items
+        .filter((item) => group.includes(item.id))
+        .map((item) => ({ id: item.id, x: item.x, y: item.y, w: item.width, h: item.height })),
+    }
   }
 
   function handlePointerMove(event) {
-    if (!dragRef.current) return
+    const drag = dragRef.current
+    if (!drag) return
 
     const point = getCanvasPoint(event)
-    const drag = dragRef.current
-    const sticker = stickersRef.current.find((item) => item.id === drag.id)
 
-    if (!sticker) return
+    if (drag.mode === 'box') {
+      const box = { x0: drag.start.x, y0: drag.start.y, x1: point.x, y1: point.y }
+      setMarquee(box)
+      const left = Math.min(box.x0, box.x1)
+      const right = Math.max(box.x0, box.x1)
+      const top = Math.min(box.y0, box.y1)
+      const bottom = Math.max(box.y0, box.y1)
+      const inside = stickersRef.current
+        .filter((s) => s.x < right && s.x + s.width > left && s.y < bottom && s.y + s.height > top)
+        .map((s) => s.id)
+      setSelection([...new Set([...drag.base, ...inside])])
+      return
+    }
 
-    const x = drag.originalX + point.x - drag.startX
-    const y = drag.originalY + point.y - drag.startY
+    // Keep the whole group on the page
+    const { origins } = drag
+    const minX = Math.min(...origins.map((o) => o.x))
+    const maxX = Math.max(...origins.map((o) => o.x + o.w))
+    const minY = Math.min(...origins.map((o) => o.y))
+    const maxY = Math.max(...origins.map((o) => o.y + o.h))
+    const dx = clamp(point.x - drag.startX, -minX, page.width - maxX)
+    const dy = clamp(point.y - drag.startY, -minY, page.height - maxY)
 
-    updateSticker(sticker.id, {
-      x: clamp(x, 0, page.width - sticker.width),
-      y: clamp(y, 0, page.height - sticker.height),
-    })
+    const moved = new Map(origins.map((o) => [o.id, { x: o.x + dx, y: o.y + dy }]))
+    setStickers((current) =>
+      current.map((sticker) => (moved.has(sticker.id) ? { ...sticker, ...moved.get(sticker.id) } : sticker)),
+    )
   }
 
   function handlePointerUp() {
     dragRef.current = null
+    setMarquee(null)
   }
 
   function setSizeMm(dimension, mm) {
@@ -663,37 +849,63 @@ function App() {
     updateSticker(selectedSticker.id, { rotation: clamp(Number(rotation), -180, 180) })
   }
 
+  // Remove, duplicate and nudge act on every selected sticker
   function deleteSelected() {
-    if (!selectedSticker) return
+    const count = selectedStickers.length
+    if (!count) return
 
-    setStickers((current) =>
-      current.filter((sticker) => sticker.id !== selectedSticker.id),
-    )
-    setSelectedId(null)
-    setMessage('Sticker removed.')
+    const ids = new Set(selectedStickers.map((sticker) => sticker.id))
+    setStickers((current) => current.filter((sticker) => !ids.has(sticker.id)))
+    setSelection([])
+    setMessage(count === 1 ? 'Sticker removed.' : `${count} stickers removed.`)
   }
 
   function duplicateSelected() {
-    const sticker = selectedSticker
-    if (!sticker) return
+    const originals = selectedStickers
+    if (!originals.length) return
 
-    const id = nextId.current++
-    const copy = {
-      ...sticker,
-      id,
-      name: `${sticker.name} copy`,
-      x: clamp(sticker.x + 12, 0, page.width - sticker.width),
-      y: clamp(sticker.y + 12, 0, page.height - sticker.height),
+    const copies = new Map()
+    for (const sticker of originals) {
+      copies.set(sticker.id, {
+        ...sticker,
+        id: nextId.current++,
+        name: `${sticker.name} copy`,
+        x: clamp(sticker.x + 12, 0, page.width - sticker.width),
+        y: clamp(sticker.y + 12, 0, page.height - sticker.height),
+      })
     }
 
+    // Each copy goes just above its original
+    setStickers((current) =>
+      current.flatMap((sticker) => (copies.has(sticker.id) ? [sticker, copies.get(sticker.id)] : [sticker])),
+    )
+    setSelection([...copies.values()].map((copy) => copy.id))
+    setMessage(originals.length === 1 ? 'Sticker duplicated.' : `${originals.length} stickers duplicated.`)
+  }
+
+  function nudgeSelected(dx, dy) {
+    const ids = new Set(selectedStickers.map((sticker) => sticker.id))
+    setStickers((current) =>
+      current.map((sticker) =>
+        ids.has(sticker.id)
+          ? {
+              ...sticker,
+              x: clamp(sticker.x + dx, 0, page.width - sticker.width),
+              y: clamp(sticker.y + dy, 0, page.height - sticker.height),
+            }
+          : sticker,
+      ),
+    )
+  }
+
+  // A group to the front or back, keeping its own stacking order
+  function moveGroup(direction) {
+    const ids = new Set(selectedStickers.map((sticker) => sticker.id))
     setStickers((current) => {
-      const index = current.findIndex((item) => item.id === sticker.id)
-      const next = [...current]
-      next.splice(index + 1, 0, copy)
-      return next
+      const group = current.filter((sticker) => ids.has(sticker.id))
+      const rest = current.filter((sticker) => !ids.has(sticker.id))
+      return direction === 'front' ? [...rest, ...group] : [...group, ...rest]
     })
-    setSelectedId(id)
-    setMessage('Sticker duplicated.')
   }
 
   // Stickers later in the array are drawn on top.
@@ -770,18 +982,23 @@ function App() {
 
   const bleedNote = page.bleedMm ? ` with ${page.bleedMm} mm bleed` : ''
 
+  async function buildPdf() {
+    // JPEG has no transparency, so a transparent sheet prints on white.
+    const canvas = renderSheet(page.exportWidth, page.exportHeight, sheet.color, page.bleedMm)
+    const cutPaths = sheet.cutline ? sheetCutPaths(stickers, page.bleedMm) : []
+    const blob = await pdfSheet({
+      canvas,
+      widthMm: page.widthMm,
+      heightMm: page.heightMm,
+      bleedMm: page.bleedMm,
+      cutPaths,
+    })
+    return { blob, cutPaths }
+  }
+
   function exportPdf() {
     return runTask(async () => {
-      // JPEG has no transparency, so a transparent sheet prints on white.
-      const canvas = renderSheet(page.exportWidth, page.exportHeight, sheet.color, page.bleedMm)
-      const cutPaths = sheet.cutline ? sheetCutPaths(stickers, page.bleedMm) : []
-      const blob = await pdfSheet({
-        canvas,
-        widthMm: page.widthMm,
-        heightMm: page.heightMm,
-        bleedMm: page.bleedMm,
-        cutPaths,
-      })
+      const { blob, cutPaths } = await buildPdf()
       downloadBlob(blob, exportName('pdf'))
       setMessage(
         `${paperLabel} PDF exported at ${page.widthMm} × ${page.heightMm} mm${bleedNote}` +
@@ -935,11 +1152,36 @@ function App() {
     return () => clearTimeout(timer)
   }, [stickers, sheet])
 
-  // Keyboard shortcuts for the selected sticker.
+  // Keyboard shortcuts for the selected sticker(s).
   useEffect(() => {
     function handleKey(event) {
-      if (!selectedSticker) return
+      if (libraryOpen) return
       if (event.target.closest?.('input, textarea, select')) return
+
+      const plainKey = !event.ctrlKey && !event.metaKey && !event.altKey
+
+      // Ctrl+A selects every sticker; Escape clears the selection
+      if (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey) && stickers.length) {
+        event.preventDefault()
+        selectAll()
+        return
+      }
+      // B: remove background · C: cutline (on the selected stickers)
+      if (plainKey && event.key.toLowerCase() === 'b') {
+        event.preventDefault()
+        toggleBackgrounds()
+        return
+      }
+      if (plainKey && event.key.toLowerCase() === 'c') {
+        event.preventDefault()
+        toggleCutlines()
+        return
+      }
+      if (!selectedStickers.length) return
+      if (event.key === 'Escape') {
+        setSelection([])
+        return
+      }
 
       const step = event.shiftKey ? 10 : 1
       const nudges = {
@@ -952,10 +1194,7 @@ function App() {
       if (nudges[event.key]) {
         event.preventDefault()
         const [dx, dy] = nudges[event.key]
-        updateSticker(selectedSticker.id, {
-          x: clamp(selectedSticker.x + dx, 0, page.width - selectedSticker.width),
-          y: clamp(selectedSticker.y + dy, 0, page.height - selectedSticker.height),
-        })
+        nudgeSelected(dx, dy)
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
         event.preventDefault()
         deleteSelected()
@@ -974,70 +1213,93 @@ function App() {
   return (
     <div className="studio-app">
       <header className="topbar">
-        <a className="brand" href={`${FLASK_URL}/`}>
-          <span className="brand-mark">✿</span>
-          StickerNest
+        {/* Same logo as the shop navbar (templates/components/navbar.html) */}
+        <a className="brand" href={`${FLASK_URL}/`} aria-label="StickerNest home">
+          Sticker<span className="brand-accent">Nest</span>
+          <i className="fa-solid fa-hand-holding-heart brand-icon" aria-hidden="true"></i>
         </a>
-        <div className="topbar-label">PRINT STUDIO</div>
-        <button
-          className="primary-button"
-          onClick={exportPdf}
-          disabled={!stickers.length || busy}
-        >
-          ↓ Export print PDF
-        </button>
+
+        <div className="topbar-end">
+          <a className="cart-link" href={`${FLASK_URL}/cart`} aria-label="Cart">
+            <i className="fa-solid fa-cart-shopping" aria-hidden="true"></i>
+          </a>
+          <ProfileMenu user={user} />
+        </div>
       </header>
 
       <div className="studio-layout">
-        <aside className="sidebar">
-          <p className="sidebar-label">WORKSPACE</p>
-          <button className="nav-item active">▦ &nbsp; {page.size} Sheet</button>
-          <button className="nav-item" onClick={() => fileInputRef.current?.click()}>
-            ↑ &nbsp; Add stickers
-          </button>
-          <button className="nav-item" onClick={addText}>
-            T &nbsp; Add text
-          </button>
-          <button className="nav-item" onClick={duplicateSelected} disabled={!sticker}>
-            ⧉ &nbsp; Duplicate
-          </button>
-          <button className="nav-item" onClick={deleteSelected} disabled={!sticker}>
-            × &nbsp; Delete selected
-          </button>
-          <div className="sidebar-note">
-            <span>✿</span>
-            <p>Small stickers,<br />big joy.</p>
-            <small>Made with care in Nepal.</small>
-          </div>
-        </aside>
-
         <main className="studio-main">
-          <div className="page-heading">
-            <div>
-              <p className="eyebrow">YOUR CREATIVE SPACE</p>
-              <h1>Sticker Sheet Designer</h1>
-              <p className="subtitle">
-                Add, arrange and size each sticker for printing.
-              </p>
+          <div className="page-head">
+            <a className="back-link" href={`${FLASK_URL}/`}>
+              <i className="fa-solid fa-chevron-left" aria-hidden="true"></i> Back
+            </a>
+            <div className="page-title">
+              <h1>
+                Sticker Print Studio <Sparkle size={26} />
+              </h1>
+              <p>Turn your ideas into beautiful sticker sheets ✨</p>
             </div>
-            <span className="status-pill">
-              {page.size} · {page.orientation.toUpperCase()}
-            </span>
+            <div className="status-banner" role="status">
+              <Sparkle size={18} filled />
+              {busy ? (
+                <span>Working…</span>
+              ) : message ? (
+                <span>{message}</span>
+              ) : (
+                <span><strong>Get creative!</strong> Design your perfect sticker sheet.</span>
+              )}
+            </div>
           </div>
 
           <div className="print-workspace">
-            <section className="panel sheet-panel">
-              <div className="panel-heading">
-                <div>
-                  <h2>Your {page.size} sheet</h2>
-                  <p>
-                    Click a sticker to select it. Drag or use arrow keys to move it.
-                    Ctrl+D duplicates, Delete removes.
-                  </p>
-                </div>
-                <span className="live-label">LIVE</span>
-              </div>
+            {/* Quick tools: the same actions as the buttons in Sticker properties */}
+            <nav className="tool-rail" aria-label="Tools">
+              <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy}>
+                <i className="fa-regular fa-image" aria-hidden="true"></i>
+                <span>Add Image</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLibraryOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={libraryOpen}
+              >
+                <i className="fa-regular fa-folder-open" aria-hidden="true"></i>
+                <span>Library</span>
+              </button>
+              <button type="button" onClick={addText} disabled={busy}>
+                <i className="fa-solid fa-font" aria-hidden="true"></i>
+                <span>Add Text</span>
+              </button>
+              <button type="button" onClick={autoArrange} disabled={!stickers.length || busy}>
+                <i className="fa-solid fa-table-cells-large" aria-hidden="true"></i>
+                <span>Arrange</span>
+              </button>
+              <button
+                type="button"
+                onClick={selectAll}
+                disabled={!stickers.length}
+                title="Select all stickers (Ctrl+A)"
+              >
+                <i className="fa-solid fa-object-group" aria-hidden="true"></i>
+                <span>Select All</span>
+              </button>
+              <span className="rail-divider" aria-hidden="true" />
+              <button type="button" onClick={saveDraft} disabled={busy}>
+                <i className="fa-regular fa-floppy-disk" aria-hidden="true"></i>
+                <span>Save Draft</span>
+              </button>
+              <button type="button" onClick={resumeDraft} disabled={busy}>
+                <i className="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+                <span>Resume</span>
+              </button>
+            </nav>
 
+            <section className="panel sheet-panel">
+              <Pop className="sheet-pop" />
+              <span className="paper-chip">
+                {page.size} · {page.orientation === 'portrait' ? 'Portrait' : 'Landscape'}
+              </span>
               <div className="sheet-stage">
                 <div
                   className={`a5-paper ${page.orientation} ${sheet.transparent ? 'transparent' : ''}`}
@@ -1054,11 +1316,6 @@ function App() {
                   />
                 </div>
               </div>
-
-              <p className="canvas-caption">
-                {paperLabel} · {page.widthMm} × {page.heightMm} mm · Dashed line is the{' '}
-                {SAFE_MARGIN_MM} mm safe margin · Print at 100% scale
-              </p>
 
               {(issues.outside.length > 0 || issues.tooClose.length > 0) && (
                 <p className="layout-warning" role="status">
@@ -1081,57 +1338,141 @@ function App() {
                 onChange={handleUpload}
               />
 
-              <div className="preview-actions">
-                <button
-                  className="secondary-button"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  + Add images
-                </button>
-                <button className="secondary-button" onClick={addText}>
-                  T Add text
-                </button>
-                <button
-                  className="primary-button"
-                  onClick={exportPdf}
-                  disabled={!stickers.length || busy}
-                >
-                  ↓ Print PDF
-                </button>
-                <button
-                  className="secondary-button"
-                  onClick={exportPng}
-                  disabled={!stickers.length || busy}
-                >
-                  ↓ PNG ({EXPORT_DPI} DPI)
-                </button>
-                <button
-                  className="secondary-button"
-                  onClick={autoArrange}
-                  disabled={!stickers.length || busy}
-                >
-                  ▦ Auto-arrange
-                </button>
-              </div>
-
-              <p className="feedback-message" role="status">
-                {busy ? 'Working…' : message}
-              </p>
+              <SleepyCat />
             </section>
 
+            {/* Right column: Sticker properties */}
+            <div className="controls-column">
             <aside className="panel controls-panel">
               <div className="panel-heading">
                 <div>
-                  <h2>Sticker properties</h2>
-                  <p>Adjust the selected sticker.</p>
+                  <h2><Sparkle size={24} filled /> Sticker Properties</h2>
+                </div>
+
+                <div className="sheet-options" ref={draftMenuRef}>
+                  <button
+                    type="button"
+                    className="toolbar-button"
+                    aria-haspopup="true"
+                    aria-expanded={draftMenuOpen}
+                    onClick={() => setDraftMenuOpen((open) => !open)}
+                  >
+                    <i className="fa-regular fa-floppy-disk" aria-hidden="true"></i> Draft
+                    <i className="fa-solid fa-chevron-down toolbar-arrow" aria-hidden="true"></i>
+                  </button>
+
+                  {draftMenuOpen && (
+                    <div className="sheet-options-panel menu-panel" role="menu">
+                      <button type="button" role="menuitem" onClick={() => { setDraftMenuOpen(false); saveDraft() }}>
+                        <i className="fa-regular fa-floppy-disk" aria-hidden="true"></i> Save draft
+                      </button>
+                      <button type="button" role="menuitem" onClick={() => { setDraftMenuOpen(false); resumeDraft() }}>
+                        <i className="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Resume draft
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-danger"
+                        onClick={() => { setDraftMenuOpen(false); resetSheet() }}
+                      >
+                        <i className="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset sheet
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Sheet settings: paper, orientation and the rest */}
+                <div className="sheet-toolbar compact">
+                  <label className="toolbar-select">
+                    <span>Paper</span>
+                    <select value={page.size} onChange={(event) => changePaper({ size: event.target.value })}>
+                      {Object.keys(PAPER_SIZES).map((size) => (
+                        <option key={size} value={size}>{size}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="toolbar-select">
+                    <span>Orientation</span>
+                    <select
+                      value={page.orientation}
+                      onChange={(event) => changePaper({ orientation: event.target.value })}
+                    >
+                      <option value="portrait">Portrait</option>
+                      <option value="landscape">Landscape</option>
+                    </select>
+                  </label>
+
+                  <div className="sheet-options" ref={sheetOptionsRef}>
+                    <button
+                      type="button"
+                      className="toolbar-button"
+                      aria-haspopup="true"
+                      aria-expanded={sheetOptionsOpen}
+                      onClick={() => setSheetOptionsOpen((open) => !open)}
+                    >
+                      <i className="fa-solid fa-sliders" aria-hidden="true"></i> Sheet Options
+                      <i className="fa-solid fa-chevron-down toolbar-arrow" aria-hidden="true"></i>
+                    </button>
+
+                    {sheetOptionsOpen && (
+                      <div className="sheet-options-panel">
+                        <ColorField
+                          label="Sheet background"
+                          value={sheet.color}
+                          onChange={(color) => setSheet({ ...sheet, color })}
+                        />
+                        <Toggle
+                          label="Transparent background (PNG only)"
+                          checked={sheet.transparent}
+                          onChange={(transparent) => setSheet({ ...sheet, transparent })}
+                        />
+                        <Toggle
+                          label={`Add ${BLEED_MM} mm bleed to exports`}
+                          checked={sheet.bleed}
+                          onChange={(bleed) => setSheet({ ...sheet, bleed })}
+                        />
+                        <Toggle
+                          label="Export cutline layer"
+                          checked={sheet.cutline}
+                          onChange={(cutline) => setSheet({ ...sheet, cutline })}
+                        />
+
+                        <div className="info-row">
+                          <span>Size</span>
+                          <strong>{page.widthMm} × {page.heightMm} mm</strong>
+                        </div>
+                        <div className="info-row">
+                          <span>Export</span>
+                          <strong>
+                            {page.exportWidth} × {page.exportHeight} px · {EXPORT_DPI} DPI
+                            {page.bleedMm ? ` · incl. ${page.bleedMm} mm bleed` : ''}
+                          </strong>
+                        </div>
+                        <div className="info-row">
+                          <span>Safe margin · spacing</span>
+                          <strong>{SAFE_MARGIN_MM} mm · {STICKER_SPACING_MM} mm</strong>
+                        </div>
+                        <p className="small-note">
+                          Keep stickers inside the dashed {SAFE_MARGIN_MM} mm safe margin and at
+                          least {STICKER_SPACING_MM} mm apart for cutting. The cutline traces each
+                          sticker&apos;s edge: a “CutContour” layer in the PDF, a second file with PNG.
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
               {sticker ? (
                 // Keyed so field drafts reset when a different sticker is selected.
                 <Fragment key={sticker.id}>
-                  <section className="control-section">
-                    <h3>01 / Selected sticker</h3>
+                  <PropertySection
+                    number="01"
+                    title="Selected sticker"
+                    open={openSection === 'Selected sticker'}
+                    onToggle={() => toggleSection('Selected sticker')}
+                  >
                     <p className="selected-name">
                       {sticker.name} · layer {selectedIndex + 1} of {stickers.length}
                     </p>
@@ -1180,10 +1521,14 @@ function App() {
                     <button className="secondary-button full-button" onClick={deleteSelected}>
                       Remove selected sticker
                     </button>
-                  </section>
+                  </PropertySection>
 
-                  <section className="control-section">
-                    <h3>02 / Size & position</h3>
+                  <PropertySection
+                    number="02"
+                    title="Size & position"
+                    open={openSection === 'Size & position'}
+                    onToggle={() => toggleSection('Size & position')}
+                  >
 
                     <div className="number-grid">
                       <NumberField
@@ -1241,67 +1586,17 @@ function App() {
                       value={sticker.rotation}
                       onChange={rotateSticker}
                     />
-                  </section>
+                  </PropertySection>
 
-                  {sticker.kind === 'text' ? (
-                    <section className="control-section">
-                      <h3>03 / Text</h3>
-                      <textarea
-                        className="text-input"
-                        rows={3}
-                        value={sticker.text.content}
-                        onChange={(event) => updateText({ content: event.target.value })}
-                        aria-label="Sticker text"
-                      />
-
-                      <label className="field-label" htmlFor="text-font">Font</label>
-                      <select
-                        id="text-font"
-                        className="text-input"
-                        value={sticker.text.font}
-                        onChange={(event) => updateText({ font: event.target.value })}
-                      >
-                        {TEXT_FONTS.map((font) => (
-                          <option key={font} value={font}>{font}</option>
-                        ))}
-                      </select>
-
-                      <ColorField
-                        label="Colour"
-                        value={sticker.text.color}
-                        onChange={(color) => updateText({ color })}
-                      />
-
-                      <div className="segmented">
-                        {['left', 'center', 'right'].map((align) => (
-                          <button
-                            key={align}
-                            className={sticker.text.align === align ? 'selected' : ''}
-                            onClick={() => updateText({ align })}
-                          >
-                            {align}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="check-pair">
-                        <Toggle
-                          label="Bold"
-                          checked={sticker.text.bold}
-                          onChange={(bold) => updateText({ bold })}
-                        />
-                        <Toggle
-                          label="Italic"
-                          checked={sticker.text.italic}
-                          onChange={(italic) => updateText({ italic })}
-                        />
-                      </div>
-                    </section>
-                  ) : (
-                    <section className="control-section">
-                      <h3>03 / Cut-out</h3>
+                  {sticker.kind !== 'text' && (
+                    <PropertySection
+                      number="03"
+                      title="Cut-out"
+                      open={openSection === 'Cut-out'}
+                      onToggle={() => toggleSection('Cut-out')}
+                    >
                       <Toggle
-                        label="Remove background"
+                        label="Remove background (B)"
                         checked={sticker.cutout.enabled}
                         onChange={(enabled) =>
                           applyCutout(sticker.id, { ...sticker.cutout, enabled })
@@ -1322,13 +1617,17 @@ function App() {
                         Works best on artwork with a plain, even background. Edges
                         are trimmed so outlines follow the shape.
                       </p>
-                    </section>
+                    </PropertySection>
                   )}
 
-                  <section className="control-section">
-                    <h3>04 / Outline</h3>
+                  <PropertySection
+                    number={String(4 - (sticker.kind === 'text' ? 1 : 0)).padStart(2, '0')}
+                    title="Outline"
+                    open={openSection === 'Outline'}
+                    onToggle={() => toggleSection('Outline')}
+                  >
                     <Toggle
-                      label="Die-cut outline"
+                      label="Die-cut outline / cutline (C)"
                       checked={sticker.outline.enabled}
                       onChange={(enabled) => updateEffect('outline', { enabled })}
                     />
@@ -1350,10 +1649,14 @@ function App() {
                         />
                       </>
                     )}
-                  </section>
+                  </PropertySection>
 
-                  <section className="control-section">
-                    <h3>05 / Shadow</h3>
+                  <PropertySection
+                    number={String(5 - (sticker.kind === 'text' ? 1 : 0)).padStart(2, '0')}
+                    title="Shadow"
+                    open={openSection === 'Shadow'}
+                    onToggle={() => toggleSection('Shadow')}
+                  >
                     <Toggle
                       label="Drop shadow"
                       checked={sticker.shadow.enabled}
@@ -1404,10 +1707,14 @@ function App() {
                         />
                       </>
                     )}
-                  </section>
+                  </PropertySection>
 
-                  <section className="control-section">
-                    <h3>06 / Background</h3>
+                  <PropertySection
+                    number={String(6 - (sticker.kind === 'text' ? 1 : 0)).padStart(2, '0')}
+                    title="Background"
+                    open={openSection === 'Background'}
+                    onToggle={() => toggleSection('Background')}
+                  >
                     <div className="segmented">
                       {['none', 'rect', 'rounded', 'circle'].map((shape) => (
                         <button
@@ -1437,11 +1744,15 @@ function App() {
                         />
                       </>
                     )}
-                  </section>
+                  </PropertySection>
 
                   {user?.role === 'artist' && (
-                    <section className="control-section">
-                      <h3>07 / Sell in the shop</h3>
+                    <PropertySection
+                      number={String(7 - (sticker.kind === 'text' ? 1 : 0)).padStart(2, '0')}
+                      title="Sell in the shop"
+                      open={openSection === 'Sell in the shop'}
+                      onToggle={() => toggleSection('Sell in the shop')}
+                    >
                       <p className="small-note">
                         Send this sticker to Create Sticker to set its name, price
                         and category. Your sheet is saved as a draft first.
@@ -1457,126 +1768,147 @@ function App() {
                         Already have a finished image?{' '}
                         <a href={`${FLASK_URL}/create-sticker`}>Upload it directly</a>
                       </p>
-                    </section>
+                    </PropertySection>
                   )}
                 </Fragment>
+              ) : selectedStickers.length > 1 ? (
+                // Several stickers selected: actions for the whole group
+                <div className="group-selection">
+                  <p className="group-count">
+                    <i className="fa-solid fa-object-group" aria-hidden="true"></i>
+                    <strong>{selectedStickers.length} stickers selected</strong>
+                  </p>
+                  <p className="small-note">
+                    Drag any of them to move the group. Shift- or Ctrl-click a sticker to add or
+                    remove it, or drag a box on an empty part of the sheet.
+                  </p>
+                  <div className="tool-grid">
+                    <button className="secondary-button" onClick={duplicateSelected}>
+                      <i className="fa-regular fa-copy" aria-hidden="true"></i> Duplicate all
+                    </button>
+                    <button className="secondary-button" onClick={deleteSelected}>
+                      <i className="fa-regular fa-trash-can" aria-hidden="true"></i> Remove all
+                    </button>
+                    <button className="secondary-button" onClick={() => moveGroup('front')}>
+                      To front
+                    </button>
+                    <button className="secondary-button" onClick={() => moveGroup('back')}>
+                      To back
+                    </button>
+                    <button
+                      className="secondary-button"
+                      onClick={toggleBackgrounds}
+                      disabled={!selectedStickers.some((item) => item.kind === 'image')}
+                      title="Shortcut: B"
+                    >
+                      <i className="fa-solid fa-eraser" aria-hidden="true"></i> Remove backgrounds
+                      <kbd>B</kbd>
+                    </button>
+                    <button className="secondary-button" onClick={toggleCutlines} title="Shortcut: C">
+                      <i className="fa-solid fa-scissors" aria-hidden="true"></i> Cutlines
+                      <kbd>C</kbd>
+                    </button>
+                  </div>
+                  <button className="secondary-button full-button" onClick={() => setSelection([])}>
+                    Clear selection
+                  </button>
+                </div>
               ) : (
                 <div className="empty-selection">
-                  <span>✳</span>
+                  <StickerPair />
                   <h3>No sticker selected</h3>
                   <p>
                     Add an image or text, then click it on the sheet to edit its
                     size, cut-out, outline and more.
                   </p>
-                  <button
-                    className="primary-button full-button"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    + Add stickers
-                  </button>
                 </div>
               )}
 
-              <section className="control-section">
-                <h3>Sheet</h3>
-
-                <span className="field-label">Paper size</span>
-                <div className="segmented">
-                  {Object.keys(PAPER_SIZES).map((size) => (
-                    <button
-                      key={size}
-                      type="button"
-                      className={page.size === size ? 'selected' : ''}
-                      onClick={() => changePaper({ size })}
-                    >
-                      {size}
-                    </button>
-                  ))}
-                </div>
-
-                <span className="field-label">Orientation</span>
-                <div className="segmented">
-                  {['portrait', 'landscape'].map((orientation) => (
-                    <button
-                      key={orientation}
-                      type="button"
-                      className={page.orientation === orientation ? 'selected' : ''}
-                      onClick={() => changePaper({ orientation })}
-                    >
-                      {orientation}
-                    </button>
-                  ))}
-                </div>
-
-                <Toggle
-                  label={`Add ${BLEED_MM} mm bleed to exports`}
-                  checked={sheet.bleed}
-                  onChange={(bleed) => setSheet({ ...sheet, bleed })}
-                />
-                <Toggle
-                  label="Export cutline layer"
-                  checked={sheet.cutline}
-                  onChange={(cutline) => setSheet({ ...sheet, cutline })}
-                />
-
+              {/* Adding and arranging, just above the account section */}
+              <div className="add-actions">
                 <button
                   type="button"
-                  className="secondary-button full-button"
-                  onClick={autoArrange}
-                  disabled={!stickers.length}
+                  className="primary-button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={busy}
                 >
-                  Auto-arrange ({STICKER_SPACING_MM} mm spacing)
+                  <i className="fa-solid fa-plus" aria-hidden="true"></i> Add Sticker
                 </button>
+                <button type="button" className="secondary-button" onClick={addText} disabled={busy}>
+                  <i className="fa-solid fa-font" aria-hidden="true"></i> Add Text
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={autoArrange}
+                  disabled={!stickers.length || busy}
+                  title={`Space stickers ${STICKER_SPACING_MM} mm apart inside the safe margin`}
+                >
+                  <i className="fa-solid fa-table-cells" aria-hidden="true"></i> Auto-Arrange
+                </button>
+              </div>
 
-                <ColorField
-                  label="Sheet background"
-                  value={sheet.color}
-                  onChange={(color) => setSheet({ ...sheet, color })}
-                />
-                <Toggle
-                  label="Transparent background (PNG only)"
-                  checked={sheet.transparent}
-                  onChange={(transparent) => setSheet({ ...sheet, transparent })}
-                />
+              {/* Editing the selected text sticker happens right here, under Add text */}
+              {sticker?.kind === 'text' && (
+                <div className="text-editor">
+                  <p className="text-editor-title">
+                    <i className="fa-solid fa-font" aria-hidden="true"></i> Text
+                  </p>
+                  <textarea
+                    className="text-input"
+                    rows={3}
+                    value={sticker.text.content}
+                    onChange={(event) => updateText({ content: event.target.value })}
+                    aria-label="Sticker text"
+                  />
 
-                <div className="info-row">
-                  <span>Paper size</span>
-                  <strong>
-                    {page.size} · {page.orientation} · {page.widthMm} × {page.heightMm} mm
-                  </strong>
+                  <label className="field-label" htmlFor="text-font">Font</label>
+                  <select
+                    id="text-font"
+                    className="text-input"
+                    value={sticker.text.font}
+                    onChange={(event) => updateText({ font: event.target.value })}
+                  >
+                    {TEXT_FONTS.map((font) => (
+                      <option key={font} value={font}>{font}</option>
+                    ))}
+                  </select>
+
+                  <ColorField
+                    label="Colour"
+                    value={sticker.text.color}
+                    onChange={(color) => updateText({ color })}
+                  />
+
+                  <div className="segmented">
+                    {['left', 'center', 'right'].map((align) => (
+                      <button
+                        key={align}
+                        className={sticker.text.align === align ? 'selected' : ''}
+                        onClick={() => updateText({ align })}
+                      >
+                        {align}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="check-pair">
+                    <Toggle
+                      label="Bold"
+                      checked={sticker.text.bold}
+                      onChange={(bold) => updateText({ bold })}
+                    />
+                    <Toggle
+                      label="Italic"
+                      checked={sticker.text.italic}
+                      onChange={(italic) => updateText({ italic })}
+                    />
+                  </div>
                 </div>
-                <div className="info-row">
-                  <span>Export resolution</span>
-                  <strong>
-                    {page.exportWidth} × {page.exportHeight} px · {EXPORT_DPI} DPI
-                    {page.bleedMm ? ` · incl. ${page.bleedMm} mm bleed` : ''}
-                  </strong>
-                </div>
-                <div className="info-row">
-                  <span>Safe margin · spacing</span>
-                  <strong>{SAFE_MARGIN_MM} mm · {STICKER_SPACING_MM} mm</strong>
-                </div>
+              )}
 
-                <button type="button" className="secondary-button full-button" onClick={saveDraft}>
-                  Save draft
-                </button>
-                <button type="button" className="secondary-button full-button" onClick={resumeDraft}>
-                  Resume draft
-                </button>
-                <button type="button" className="secondary-button full-button" onClick={resetSheet}>
-                  Reset sheet
-                </button>
-
-                <p className="small-note">
-                  Keep stickers inside the dashed {SAFE_MARGIN_MM} mm safe margin and at
-                  least {STICKER_SPACING_MM} mm apart for cutting. The guide is not
-                  exported. The cutline traces each sticker&apos;s edge: in the PDF it is
-                  a separate “CutContour” layer; with PNG it is a second file.
-                </p>
-              </section>
-
-              <section className="control-section">
-                <h3>Your account</h3>
+              <section className="control-section account-section">
+                <h3><i className="fa-regular fa-user" aria-hidden="true"></i> Your Account</h3>
                 {user === undefined && <p className="small-note">Checking your account…</p>}
 
                 {user === null && (
@@ -1594,20 +1926,67 @@ function App() {
                       Signed in as <strong>{user.name}</strong>
                       {currentDesign && <> · editing “{currentDesign.title}”</>}
                     </p>
-                    <input
-                      className="text-input"
-                      value={designTitle}
-                      maxLength={120}
-                      onChange={(event) => setDesignTitle(event.target.value)}
-                      aria-label="Design title"
-                    />
+                    <label className="title-field">
+                      <Sparkle size={20} filled />
+                      <input
+                        value={designTitle}
+                        maxLength={120}
+                        onChange={(event) => setDesignTitle(event.target.value)}
+                        aria-label="Design title"
+                      />
+                      <i className="fa-solid fa-pen" aria-hidden="true"></i>
+                    </label>
+                  </>
+                )}
+
+                {/* Save and Print side by side; Print alone when logged out */}
+                <div className="save-print-row">
+                  {user && (
                     <button
-                      className="primary-button full-button"
+                      className="primary-button save-button"
                       onClick={saveToAccount}
                       disabled={busy || !stickers.length}
                     >
                       {currentDesign ? 'Update saved design' : 'Save to account'}
                     </button>
+                  )}
+                    <div className="sheet-options print-options" ref={printMenuRef}>
+                      <button
+                        type="button"
+                        className="primary-button print-button"
+                        aria-haspopup="true"
+                        aria-expanded={printMenuOpen}
+                        onClick={() => setPrintMenuOpen((open) => !open)}
+                      >
+                        <i className="fa-solid fa-download" aria-hidden="true"></i> Download Sheet
+                        <i className="fa-solid fa-chevron-down toolbar-arrow" aria-hidden="true"></i>
+                      </button>
+
+                      {printMenuOpen && (
+                        <div className="sheet-options-panel menu-panel download-menu" role="menu">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={!stickers.length || busy}
+                            onClick={() => { setPrintMenuOpen(false); exportPdf() }}
+                          >
+                            <i className="fa-solid fa-file-pdf" aria-hidden="true"></i> PDF
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={!stickers.length || busy}
+                            onClick={() => { setPrintMenuOpen(false); exportPng() }}
+                          >
+                            <i className="fa-regular fa-image" aria-hidden="true"></i> PNG
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                </div>
+
+                {user && (
+                  <>
                     {currentDesign && (
                       <button
                         className="secondary-button full-button"
@@ -1653,22 +2032,33 @@ function App() {
                 )}
               </section>
 
-              <section className="control-section">
-                <h3>Print reminder</h3>
-                <p className="small-note">
-                  Print the PDF on {page.size} paper at Actual size / 100%. Printer
-                  margins can vary, so test a sheet before printing a full batch.
-                </p>
-              </section>
             </aside>
+            </div>
           </div>
 
           <footer className="studio-footer">
-            <span>StickerNest</span>
-            <span>Design it. Arrange it. Print it. ♡</span>
+            <span className="footer-tagline">
+              <i className="fa-regular fa-lightbulb" aria-hidden="true"></i>
+              <strong>Shortcuts:</strong> <kbd>Ctrl</kbd>+<kbd>A</kbd> select all ·{' '}
+              <kbd>B</kbd> remove background · <kbd>C</kbd> cutline · <kbd>Ctrl</kbd>+<kbd>D</kbd>{' '}
+              duplicate · <kbd>Del</kbd> remove
+            </span>
+            <span className="footer-motto">
+              Create · Customize · Print <i className="fa-solid fa-heart" aria-hidden="true"></i>
+            </span>
           </footer>
         </main>
       </div>
+
+      {libraryOpen && (
+        <LibraryPanel
+          user={user}
+          apiOffline={apiOffline}
+          busy={busy}
+          onAddToSheet={addLibraryImages}
+          onClose={closeLibrary}
+        />
+      )}
     </div>
   )
 }

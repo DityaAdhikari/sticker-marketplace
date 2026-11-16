@@ -5,208 +5,207 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/cards.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/profile.css') }}">
 {% endblock %}
 
 {% block content %}
 
-<div class="profile-page">
+{% set application = user.artist_account %}
+{% set is_artist = user.role == "artist" %}
+{% set tabs = [("collection", "My Collection", designs|length, "fa-wand-magic-sparkles"),
+               ("wishlist", "Wishlist", wishlist_count, "fa-heart"),
+               ("purchased", "Purchased", purchased_count, "fa-bag-shopping")]
+              + ([("created", "Created", created_count, "fa-palette")] if is_artist else [])
+              + [("following", "Following", following_count, "fa-user-group")] %}
 
-    <section class="profile-header">
+<div class="pf-layout">
 
-        <div class="profile-picture-wrapper">
+<!-- Side menu -->
+<aside class="pf-side" aria-label="Account">
+    <nav class="pf-side-nav">
+        <a href="{{ url_for('home') }}"><i class="fa-solid fa-house"></i> Home</a>
+        <a href="{{ url_for('profile') }}" class="active" aria-current="page"><i class="fa-solid fa-user"></i> Profile</a>
+        <a href="{{ url_for('payments.orders') }}"><i class="fa-solid fa-bag-shopping"></i> Orders</a>
+        <a href="#wishlist" data-tab-link="wishlist"><i class="fa-solid fa-heart"></i> Wishlist</a>
+        <a href="{{ url_for('studio_api.studio') }}"><i class="fa-solid fa-wand-magic-sparkles"></i> Studio</a>
+        <a href="{{ url_for('settings') }}"><i class="fa-solid fa-gear"></i> Settings</a>
+        <a href="{{ url_for('contact') }}"><i class="fa-solid fa-circle-question"></i> Help</a>
+    </nav>
+</aside>
 
-            {% if user.profile_image %}
+<div class="profile-page pf">
 
-                <img
-                    src="{{ url_for('static', filename='uploads/' + user.profile_image) }}"
-                    alt="Profile picture"
-                    class="profile-picture"
-                >
+    <!-- Banner: cover image (or soft shapes), photo, name -->
+    {% set cover = user.profile_cover %}
+    <section class="pf-hero {{ 'has-cover' if cover }}"
+             {% if cover %}style="background-image: url('{{ url_for('static', filename='uploads/' + cover.image) }}')"{% endif %}>
+        {% if not cover %}
+            <span class="pf-blob pf-blob-1" aria-hidden="true"></span>
+            <span class="pf-blob pf-blob-2" aria-hidden="true"></span>
+            <span class="pf-blob pf-blob-3" aria-hidden="true"></span>
+            <span class="pf-spark pf-spark-1" aria-hidden="true">✦</span>
+            <span class="pf-spark pf-spark-2" aria-hidden="true">✦</span>
+            <span class="pf-spark pf-spark-3" aria-hidden="true">✧</span>
+        {% endif %}
 
-            {% else %}
-
-                <div class="profile-picture default-avatar">
-                    {{ user.name[0]|upper }}
-                </div>
-
+        <div class="pf-cover-tools">
+            <form method="POST" action="{{ url_for('upload_profile_cover') }}" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label class="pf-cover-btn">
+                    <i class="fa-solid fa-image"></i> {{ 'Change cover' if cover else 'Add cover' }}
+                    <input type="file" name="cover_image" accept="image/png,image/jpeg,image/webp"
+                           class="visually-hidden" onchange="this.form.submit()">
+                </label>
+                <noscript><button type="submit" class="pf-cover-btn">Upload</button></noscript>
+            </form>
+            {% if cover %}
+                <form method="POST" action="{{ url_for('remove_profile_cover') }}"
+                      onsubmit="return confirm('Remove your cover image?')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="pf-cover-btn" aria-label="Remove cover image" title="Remove cover">
+                        <i class="fa-regular fa-trash-can"></i>
+                    </button>
+                </form>
             {% endif %}
-
         </div>
 
-
-        <div class="profile-info">
-
-            <div class="profile-name-row">
-                <h1>{{ user.name }}</h1>
-                <span class="profile-role profile-role-{{ user.role }}">
-                    {{ {'artist': 'Artist', 'admin': 'Admin'}.get(user.role, 'Member') }}
-                </span>
+        <div class="pf-hero-body">
+            <div class="pf-avatar-wrap">
+                {% if user.profile_image %}
+                    <img src="{{ url_for('static', filename='uploads/' + user.profile_image) }}" alt="" class="pf-avatar">
+                {% else %}
+                    <div class="pf-avatar pf-avatar-initial">{{ user.name[0]|upper }}</div>
+                {% endif %}
+                <form method="POST" action="{{ url_for('upload_profile_photo') }}" enctype="multipart/form-data">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label class="pf-photo-btn" title="Change profile photo">
+                        <i class="fa-solid fa-pen"></i>
+                        <span class="visually-hidden">Change profile photo</span>
+                        <input type="file" name="profile_image" accept="image/png,image/jpeg,image/webp"
+                               class="visually-hidden" onchange="this.form.submit()">
+                    </label>
+                    <noscript><button type="submit">Upload photo</button></noscript>
+                </form>
             </div>
 
-            <p class="username">
-                {% if user.artist and user.artist.handle %}
-                    {{ user.artist.handle if user.artist.handle.startswith('@') else '@' + user.artist.handle }}
-                {% else %}
-                    @{{ user.name|lower|replace(' ', '') }}
-                {% endif %}
-            </p>
-
-            <p class="bio">{{ user.bio or "No bio yet." }}</p>
-
-            {% if user.location %}
-                <p class="location">
-                    <i class="fa-solid fa-location-dot"></i>
-                    {{ user.location }}
+            <div class="pf-who">
+                <div class="pf-name-row">
+                    <h1>{{ user.name }}</h1>
+                    <span class="pf-role pf-role-{{ user.role }}">{{ {'artist': 'Artist', 'admin': 'Admin'}.get(user.role, 'Member') }}</span>
+                </div>
+                <p class="pf-handle">
+                    {% if user.artist and user.artist.handle %}
+                        {{ user.artist.handle if user.artist.handle.startswith('@') else '@' + user.artist.handle }}
+                    {% else %}
+                        @{{ user.name|lower|replace(' ', '') }}
+                    {% endif %}
+                    {% if user.location %}<span class="pf-dot">•</span>{{ user.location }}{% endif %}
                 </p>
-            {% endif %}
-
-            <div class="profile-actions">
-                <a href="{{ url_for('studio_api.studio') }}" class="artist-btn primary">
-                    <i class="fa-solid fa-wand-magic-sparkles"></i>
-                    Customize Your Sticker
-                </a>
+                {% if user.bio %}<p class="pf-bio">{{ user.bio }}</p>{% endif %}
             </div>
-
-            {% if not user.email_verified %}
-                <div class="artist-apply">
-                    <strong><i class="fa-regular fa-envelope"></i> Please verify your email</strong>
-                    <p>We sent a link to {{ user.email }}. Verifying helps us keep your account secure.</p>
-                    <form method="POST" action="{{ url_for('resend_verification') }}" class="artist-apply-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit" class="artist-btn">Send a new link</button>
-                    </form>
-                </div>
-            {% endif %}
-
-            <!-- Selling on StickerNest: apply, wait for review, or see why not -->
-            {% set application = user.artist_account %}
-            {% if user.role == "artist" and application and application.suspended %}
-                <div class="artist-apply artist-apply-alert">
-                    <strong><i class="fa-solid fa-circle-pause"></i> Your artist account is suspended</strong>
-                    <p>{{ application.suspension_reason or "Your stickers are hidden from the shop for now." }} Contact us if you think this is a mistake.</p>
-                </div>
-            {% elif user.role not in ("artist", "admin") %}
-                {% if application and application.status == "pending" %}
-                    <div class="artist-apply">
-                        <strong><i class="fa-solid fa-hourglass-half"></i> Artist application under review</strong>
-                        <p>Sent {{ application.applied_at.strftime('%d %b %Y') if application.applied_at }}. We'll update this page once our team has looked at it.</p>
-                    </div>
-                {% else %}
-                    <details class="artist-apply" {{ 'open' if application and application.status == 'rejected' }}>
-                        <summary>
-                            {% if application and application.status == "rejected" %}
-                                <strong><i class="fa-solid fa-circle-xmark"></i> Your artist application wasn't approved</strong>
-                            {% else %}
-                                <strong><i class="fa-solid fa-palette"></i> Sell your stickers on StickerNest</strong>
-                            {% endif %}
-                        </summary>
-                        {% if application and application.status == "rejected" %}
-                            <p>{{ application.rejection_reason or "No reason was given." }} You're welcome to apply again.</p>
-                        {% else %}
-                            <p>Apply to become an artist. Our team reviews every application.</p>
-                        {% endif %}
-                        <form method="POST" action="{{ url_for('apply_artist') }}" class="artist-apply-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <label>About your work
-                                <textarea name="note" rows="3" maxlength="1000"
-                                          placeholder="What kind of stickers do you make?">{{ application.application_note if application and application.application_note }}</textarea>
-                            </label>
-                            <label>Portfolio link <small>(optional)</small>
-                                <input type="url" name="portfolio_url" maxlength="255" placeholder="https://instagram.com/yourname"
-                                       value="{{ application.portfolio_url if application and application.portfolio_url }}">
-                            </label>
-                            <button type="submit" class="artist-btn primary">
-                                {{ 'Apply again' if application and application.status == 'rejected' else 'Send application' }}
-                            </button>
-                        </form>
-                    </details>
-                {% endif %}
-            {% endif %}
-
         </div>
-
     </section>
 
+    <!-- Counts, and the email notice -->
+    <section class="pf-stats">
+        {% for key, label, count, icon in tabs %}
+            <a href="#{{ key }}" class="pf-stat" data-tab-link="{{ key }}">
+                <span class="pf-stat-label"><i class="fa-solid {{ icon }}"></i> {{ label }}</span>
+                <strong {% if key == 'wishlist' %}id="wishlist-count"{% elif key == 'following' %}id="following-count"{% endif %}>{{ count }}</strong>
+            </a>
+        {% endfor %}
 
-    <section class="profile-stats">
-
-
-        <div class="stat-card">
-            <span class="stat-number" id="wishlist-count">{{ wishlist_count }}</span>
-            <span class="stat-label">Wishlist</span>
-        </div>
-
-        <div class="stat-card">
-            <span class="stat-number">{{ purchased_count }}</span>
-            <span class="stat-label">Purchased</span>
-        </div>
-
-        {% if user.role == "artist" %}
-        <div class="stat-card">
-            <span class="stat-number">{{ created_count }}</span>
-            <span class="stat-label">Created</span>
-        </div>
+        {% if not user.email_verified %}
+            <form method="POST" action="{{ url_for('resend_verification') }}" class="pf-verify">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" title="Send a new verification link">
+                    <i class="fa-regular fa-envelope"></i>
+                    <span>Please verify <strong>{{ user.email }}</strong></span>
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>
+            </form>
         {% endif %}
-
-        <a href="#following" class="stat-card stat-link">
-            <span class="stat-number" id="following-count">{{ following_count }}</span>
-            <span class="stat-label">Following</span>
-        </a>
-
     </section>
 
+    <!-- Notice for suspended artists -->
 
-    <nav class="profile-tabs">
+    {% if is_artist and application and application.suspended %}
+        <div class="pf-notice pf-notice-alert">
+            <i class="fa-solid fa-circle-pause"></i>
+            <span><strong>Your artist account is suspended.</strong> {{ application.suspension_reason or "Your stickers are hidden from the shop for now." }}</span>
+        </div>
+    {% endif %}
 
-        <a href="#wishlist" class="profile-tab">
-            Wishlist
-        </a>
-
-        <a href="#purchased" class="profile-tab">
-            Purchased
-        </a>
-
-        {% if user.role == "artist" %}
-        <a href="#created" class="profile-tab">
-            Created
-        </a>
-        {% endif %}
-
-        <a href="#following" class="profile-tab">
-            Following
-        </a>
-
+    <!-- Tabs, each with its count -->
+    <nav class="pf-tabs" role="tablist" aria-label="Your profile">
+        {% for key, label, count, icon in tabs %}
+            <a href="#{{ key }}" class="pf-tab" role="tab" data-tab="{{ key }}" aria-controls="{{ key }}">
+                <i class="fa-solid {{ icon }}"></i> {{ label }}
+            </a>
+        {% endfor %}
     </nav>
 
+    <!-- My Collection: sheets saved from the Studio -->
+    <section class="profile-section pf-panel" id="collection" role="tabpanel">
+        {% if designs %}
+            <div class="pf-designs">
+                {% for design in designs %}
+                    <article class="pf-design">
+                        <a href="{{ url_for('studio_api.studio', design=design.id) }}" class="pf-design-thumb" title="Open in Studio">
+                            {% if design.thumbnail %}
+                                <img src="{{ url_for('static', filename='uploads/' + design.thumbnail) }}" alt="" loading="lazy">
+                            {% else %}
+                                <i class="fa-regular fa-image"></i>
+                            {% endif %}
+                        </a>
+                        <div class="pf-design-body">
+                            <h3>{{ design.title }}</h3>
+                            <p>Saved {{ design.updated_at|timeago }}</p>
+                            <div class="pf-design-actions">
+                                <a href="{{ url_for('studio_api.studio', design=design.id) }}" class="pf-btn pf-btn-sm pf-btn-primary">
+                                    <i class="fa-solid fa-wand-magic-sparkles"></i> Open in Studio
+                                </a>
+                                <form method="POST" action="{{ url_for('delete_design', design_id=design.id) }}"
+                                      data-confirm="Delete &quot;{{ design.title }}&quot; from your collection?"
+                                      onsubmit="return confirm(this.dataset.confirm);">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="pf-btn pf-btn-sm pf-btn-ghost" aria-label="Delete {{ design.title }}" title="Delete">
+                                        <i class="fa-regular fa-trash-can"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-profile">
+                <div class="empty-icon">✦</div>
+                <h3>Nothing in your collection yet</h3>
+                <p>Make a sticker sheet in the Studio and press <strong>Save to account</strong>. It will show up here.</p>
+                <a href="{{ url_for('studio_api.studio') }}"><i class="fa-solid fa-wand-magic-sparkles"></i> Go to Studio <i class="fa-solid fa-arrow-right"></i></a>
+            </div>
+        {% endif %}
+    </section>
 
-    <section class="profile-section" id="wishlist">
-        <div class="section-heading">
-            <h2>Wishlist</h2>
-            <p>Stickers you've liked on StickerNest.</p>
-        </div>
-
+    <!-- Wishlist -->
+    <section class="profile-section pf-panel" id="wishlist" role="tabpanel">
         <div class="stickers-grid wishlist-grid" {{ 'hidden' if not wishlist_items }}>
             {% for item in wishlist_items %}
                 {{ product_card(item.sticker, wishlist_like_counts.get(item.sticker.id, 0), True) }}
             {% endfor %}
         </div>
-
         {# Shown by main.js when the last sticker is unliked here #}
         <div class="empty-profile wishlist-empty" {{ 'hidden' if wishlist_items }}>
             <div class="empty-icon">✦</div>
             <h3>No saved stickers yet</h3>
-            <p>Explore StickerNest and tap the heart on stickers you love.</p>
+            <p>Tap the heart on stickers you love.</p>
             <a href="{{ url_for('shop') }}">Explore Stickers</a>
         </div>
     </section>
 
-
-    <section class="profile-section" id="purchased">
-        <div class="section-heading">
-            <h2>Purchased Stickers</h2>
-            <p>Stickers you've purchased on StickerNest.</p>
-        </div>
-
+    <!-- Purchased -->
+    <section class="profile-section pf-panel" id="purchased" role="tabpanel">
         {% if purchases %}
             <div class="stickers-grid">
                 {% for purchase in purchases %}
@@ -214,15 +213,11 @@
                         <div class="card-image-wrapper">
                             <div class="feature_product">
                                 <a href="{{ url_for('sticker_detail', sticker_id=purchase.sticker.id) }}">
-                                    <img
-                                        src="{{ url_for('static', filename='uploads/' + purchase.sticker.image) }}"
-                                        alt="{{ purchase.sticker.name }}"
-                                        class="product-img"
-                                    >
+                                    <img src="{{ url_for('static', filename='uploads/' + purchase.sticker.image) }}"
+                                         alt="{{ purchase.sticker.name }}" class="product-img">
                                 </a>
                             </div>
                         </div>
-
                         <div class="card-meta">
                             <h3 class="product-name">
                                 <a href="{{ url_for('sticker_detail', sticker_id=purchase.sticker.id) }}">{{ purchase.sticker.name }}</a>
@@ -236,20 +231,15 @@
             <div class="empty-profile">
                 <div class="empty-icon">🛍️</div>
                 <h3>No purchases yet</h3>
-                <p>Stickers you purchase will appear here.</p>
+                <p>Stickers you buy will appear here.</p>
                 <a href="{{ url_for('shop') }}">Explore Stickers</a>
             </div>
         {% endif %}
     </section>
 
-
-    {% if user.role == "artist" %}
-    <section class="profile-section" id="created">
-        <div class="section-heading">
-            <h2>Created Stickers</h2>
-            <p>Stickers you've published on StickerNest.</p>
-        </div>
-
+    {% if is_artist %}
+    <!-- Created (artists) -->
+    <section class="profile-section pf-panel" id="created" role="tabpanel">
         {% if created_stickers %}
             <div class="stickers-grid">
                 {% for sticker in created_stickers %}
@@ -257,15 +247,11 @@
                         <div class="card-image-wrapper">
                             <div class="feature_product">
                                 <a href="{{ url_for('sticker_detail', sticker_id=sticker.id) }}">
-                                    <img
-                                        src="{{ url_for('static', filename='uploads/' + sticker.image) }}"
-                                        alt="{{ sticker.name }}"
-                                        class="product-img"
-                                    >
+                                    <img src="{{ url_for('static', filename='uploads/' + sticker.image) }}"
+                                         alt="{{ sticker.name }}" class="product-img">
                                 </a>
                             </div>
                         </div>
-
                         <div class="card-meta">
                             <h3 class="product-name">
                                 <a href="{{ url_for('sticker_detail', sticker_id=sticker.id) }}">{{ sticker.name }}</a>
@@ -278,21 +264,16 @@
         {% else %}
             <div class="empty-profile">
                 <div class="empty-icon">✦</div>
-                <h3>No created stickers yet</h3>
-                <p>Customize a sticker in the Studio, or upload one from your Artist Dashboard.</p>
-                <a href="{{ url_for('studio_api.studio') }}">Customize Your Sticker</a>
+                <h3>No stickers in the shop yet</h3>
+                <p>Upload one from your Artist Dashboard.</p>
+                <a href="{{ url_for('artist_dashboard') }}">Artist Dashboard</a>
             </div>
         {% endif %}
     </section>
     {% endif %}
 
-
-    <section class="profile-section" id="following">
-        <div class="section-heading">
-            <h2>Following</h2>
-            <p>Artists you follow on StickerNest.</p>
-        </div>
-
+    <!-- Following -->
+    <section class="profile-section pf-panel" id="following" role="tabpanel">
         <div class="following-grid" {{ 'hidden' if not following }}>
             {% for artist in following %}
                 <div class="following-card">
@@ -310,7 +291,7 @@
                     </a>
                     <form method="POST" action="{{ url_for('toggle_follow', artist_id=artist.id) }}"
                           class="follow-form" data-artist-id="{{ artist.id }}">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="follow-btn follow-btn-sm following"
                                 data-name="{{ artist.display_name }}" aria-pressed="true"
                                 aria-label="Unfollow {{ artist.display_name }}">
@@ -320,15 +301,49 @@
                 </div>
             {% endfor %}
         </div>
-
         <div class="empty-profile following-empty" {{ 'hidden' if following }}>
             <div class="empty-icon">✦</div>
             <h3>Not following anyone yet</h3>
-            <p>Tap Follow on an artist's sticker or profile to keep up with their work.</p>
+            <p>Tap Follow on an artist to keep up with their work.</p>
             <a href="{{ url_for('home') }}">Discover artists</a>
         </div>
     </section>
 
 </div>
 
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// One tab at a time. The address keeps the tab (#wishlist...), so links
+// and the back button work; My Collection is the default.
+(function () {
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('.pf-tab'));
+    var keys = tabs.map(function (tab) { return tab.dataset.tab; });
+
+    function show(key) {
+        if (keys.indexOf(key) === -1) key = keys[0];
+        tabs.forEach(function (tab) {
+            var on = tab.dataset.tab === key;
+            tab.classList.toggle('active', on);
+            tab.setAttribute('aria-selected', on);
+        });
+        document.querySelectorAll('.pf-panel').forEach(function (panel) {
+            panel.hidden = panel.id !== key;
+        });
+    }
+
+    tabs.forEach(function (tab) {
+        tab.addEventListener('click', function (event) {
+            event.preventDefault();
+            history.replaceState(null, '', '#' + tab.dataset.tab);
+            show(tab.dataset.tab);
+        });
+    });
+    window.addEventListener('hashchange', function () { show(location.hash.slice(1)); });
+    show(location.hash.slice(1));
+})();
+</script>
 {% endblock %}

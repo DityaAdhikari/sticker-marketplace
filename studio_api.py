@@ -23,7 +23,7 @@ from flask import (
     url_for,
 )
 
-from models import db, User, Design
+from models import db, User, Design, StudioFolder, StudioImage
 
 
 studio_api = Blueprint("studio_api", __name__)
@@ -210,6 +210,9 @@ def me():
         "id": user.id,
         "name": user.name,
         "role": user.role,
+        # For the studio's profile menu
+        "email": user.email,
+        "avatar": upload_url(user.profile_image) if user.profile_image else None,
     })
 
 
@@ -303,3 +306,179 @@ def delete_design(design_id):
     db.session.commit()
 
     return jsonify(deleted=design_id)
+
+
+# ---------- Image library (folders + images) ----------
+
+MAX_LIBRARY_UPLOAD = 20      # images per upload request
+MAX_FOLDERS = 100
+FOLDER_NAME_LENGTH = 60
+
+
+def require_user():
+    user = current_user()
+    if not user:
+        fail("Please log in to use your library.", 401)
+    return user
+
+
+def library_image_summary(image):
+    return {
+        "id": image.id,
+        "name": image.name,
+        "url": upload_url(image.path),
+        "folder_id": image.folder_id,
+    }
+
+
+def folder_summary(folder):
+    return {"id": folder.id, "name": folder.name}
+
+
+def own_folder_id(user, value):
+    """A folder id from the request that belongs to this user, or None
+    for "Unfiled". Anything else is an error."""
+    if value in (None, "", "null", "unfiled"):
+        return None
+    try:
+        folder_id = int(value)
+    except (TypeError, ValueError):
+        fail("Unknown folder.")
+    if not StudioFolder.query.filter_by(id=folder_id, user_id=user.id).first():
+        fail("Unknown folder.", 404)
+    return folder_id
+
+
+def folder_name_from(data):
+    name = " ".join(str(data.get("name") or "").split())[:FOLDER_NAME_LENGTH]
+    if not name:
+        fail("Give the folder a name.")
+    return name
+
+
+def own_images(user, ids):
+    """The user's images for a list of ids from the request."""
+    if not isinstance(ids, list) or not ids:
+        fail("Choose at least one image.")
+    try:
+        ids = [int(i) for i in ids][:500]
+    except (TypeError, ValueError):
+        fail("Unknown image.")
+    return StudioImage.query.filter(
+        StudioImage.user_id == user.id, StudioImage.id.in_(ids)
+    ).all()
+
+
+@studio_api.route("/api/studio/library")
+def get_library():
+    user = require_user()
+
+    folders = (
+        StudioFolder.query.filter_by(user_id=user.id)
+        .order_by(StudioFolder.name)
+        .all()
+    )
+    images = (
+        StudioImage.query.filter_by(user_id=user.id)
+        .order_by(StudioImage.id.desc())
+        .all()
+    )
+    return jsonify(
+        folders=[folder_summary(folder) for folder in folders],
+        images=[library_image_summary(image) for image in images],
+    )
+
+
+@studio_api.route("/api/studio/library/images", methods=["POST"])
+def upload_library_images():
+    """Upload several images into one folder (or Unfiled)."""
+    user = require_user()
+    folder_id = own_folder_id(user, request.form.get("folder_id"))
+
+    files = request.files.getlist("files")[:MAX_LIBRARY_UPLOAD]
+    if not files:
+        return api_error("Choose images to upload.")
+
+    saved, skipped = [], 0
+    for file in files:
+        path = save_upload(file, "studio")
+        if not path:
+            skipped += 1
+            continue
+        name = os.path.splitext(os.path.basename(file.filename or "image"))[0][:120] or "image"
+        image = StudioImage(user_id=user.id, folder_id=folder_id, path=path, name=name)
+        db.session.add(image)
+        saved.append(image)
+
+    db.session.commit()
+    return jsonify(
+        images=[library_image_summary(image) for image in saved],
+        skipped=skipped,
+    ), 201
+
+
+@studio_api.route("/api/studio/library/images/move", methods=["POST"])
+def move_library_images():
+    user = require_user()
+    data = request.get_json(silent=True) or {}
+    folder_id = own_folder_id(user, data.get("folder_id"))
+
+    images = own_images(user, data.get("ids"))
+    for image in images:
+        image.folder_id = folder_id
+    db.session.commit()
+
+    return jsonify(moved=[image.id for image in images], folder_id=folder_id)
+
+
+@studio_api.route("/api/studio/library/images/delete", methods=["POST"])
+def delete_library_images():
+    user = require_user()
+    data = request.get_json(silent=True) or {}
+
+    images = own_images(user, data.get("ids"))
+    deleted = []
+    for image in images:
+        # Keep the file if a saved sheet still uses it, so the sheet still opens
+        in_use = Design.query.filter(Design.data.contains(image.path)).first()
+        if not in_use:
+            remove_upload(image.path)
+        deleted.append(image.id)
+        db.session.delete(image)
+    db.session.commit()
+
+    return jsonify(deleted=deleted)
+
+
+@studio_api.route("/api/studio/library/folders", methods=["POST"])
+def create_library_folder():
+    user = require_user()
+    if StudioFolder.query.filter_by(user_id=user.id).count() >= MAX_FOLDERS:
+        return api_error(f"You can have up to {MAX_FOLDERS} folders.")
+
+    folder = StudioFolder(user_id=user.id, name=folder_name_from(request.get_json(silent=True) or {}))
+    db.session.add(folder)
+    db.session.commit()
+    return jsonify(folder=folder_summary(folder)), 201
+
+
+@studio_api.route("/api/studio/library/folders/<int:folder_id>", methods=["PATCH"])
+def rename_library_folder(folder_id):
+    user = require_user()
+    folder = StudioFolder.query.filter_by(id=folder_id, user_id=user.id).first_or_404()
+
+    folder.name = folder_name_from(request.get_json(silent=True) or {})
+    db.session.commit()
+    return jsonify(folder=folder_summary(folder))
+
+
+@studio_api.route("/api/studio/library/folders/<int:folder_id>", methods=["DELETE"])
+def delete_library_folder(folder_id):
+    """Delete a folder; its images move to Unfiled rather than being lost."""
+    user = require_user()
+    folder = StudioFolder.query.filter_by(id=folder_id, user_id=user.id).first_or_404()
+
+    StudioImage.query.filter_by(user_id=user.id, folder_id=folder.id).update({"folder_id": None})
+    db.session.delete(folder)
+    db.session.commit()
+    return jsonify(deleted=folder_id)

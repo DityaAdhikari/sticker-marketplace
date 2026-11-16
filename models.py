@@ -96,6 +96,11 @@ class Artist(db.Model):
         return self.user.profile_image if self.user else None
 
     @property
+    def cover_image(self):
+        cover = self.user.profile_cover if self.user else None
+        return cover.image if cover else None
+
+    @property
     def location(self):
         if not self.user:
             return None
@@ -426,6 +431,51 @@ class Design(db.Model):
     user = db.relationship("User", backref="designs")
 
 
+class StudioFolder(db.Model):
+    """A folder in a user's Studio image library."""
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id"),
+        nullable=False,
+        index=True
+    )
+
+    name = db.Column(db.String(60), nullable=False)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class StudioImage(db.Model):
+    """An image kept in a user's Studio library, ready to add to sheets.
+    Images with no folder show under "Unfiled"."""
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id"),
+        nullable=False,
+        index=True
+    )
+
+    folder_id = db.Column(
+        db.Integer,
+        db.ForeignKey("studio_folder.id"),
+        nullable=True,
+        index=True
+    )
+
+    # Path under static/uploads/, e.g. "studio/<uuid>.png"
+    path = db.Column(db.String(255), nullable=False)
+
+    name = db.Column(db.String(120), nullable=False)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
 class NotificationPreference(db.Model):
     id = db.Column(db.Integer, primary_key=True)
 
@@ -466,6 +516,32 @@ class PrivacyPreference(db.Model):
     user = db.relationship(
         "User",
         backref=db.backref("privacy_preferences", uselist=False)
+    )
+
+
+class ProfileCover(db.Model):
+    """The banner image on an artist's public page. Its own table so the
+    existing `user` table doesn't need altering."""
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id"),
+        primary_key=True
+    )
+
+    # Path under static/uploads/, e.g. "covers/<uuid>.jpg"
+    image = db.Column(db.String(255), nullable=False)
+
+    updated_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+        nullable=False
+    )
+
+    user = db.relationship(
+        "User",
+        backref=db.backref("profile_cover", uselist=False)
     )
 
 
@@ -1051,6 +1127,26 @@ class AccountEvent(db.Model):
     )
 
     actor = db.relationship("User", foreign_keys=[actor_id])
+
+
+class StaffRole(db.Model):
+    """Which part of the admin panel a staff account can use (see
+    staff.py). The owner account needs no row."""
+
+    __tablename__ = "staff_roles"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+
+    # admin / orders / catalog / support
+    role = db.Column(db.String(20), nullable=False)
+
+    granted_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+
+    granted_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    user = db.relationship("User", foreign_keys=[user_id])
+
+    granted_by = db.relationship("User", foreign_keys=[granted_by_id])
 
 
 class AdminNote(db.Model):

@@ -288,6 +288,8 @@ export function drawPage(
     page,
     bleedMm = 0,
     activeId = null,
+    activeIds = null,
+    marquee = null,
     guides = false,
     background = '#ffffff',
     spriteCache,
@@ -295,6 +297,9 @@ export function drawPage(
 ) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
+
+  // Selected stickers get a dashed outline (editor preview only)
+  const active = new Set(activeIds ?? (activeId != null ? [activeId] : []))
 
   const bleed = bleedMm * MM
   const scale = canvas.width / (page.width + 2 * bleed)
@@ -345,7 +350,7 @@ export function drawPage(
     )
     ctx.restore()
 
-    if (sticker.id === activeId && guides) {
+    if (active.has(sticker.id) && guides) {
       const extent = stickerExtent(sticker)
       const w = (sticker.width + 2 * extent.x) * scale
       const h = (sticker.height + 2 * extent.y) * scale
@@ -362,6 +367,22 @@ export function drawPage(
       ctx.strokeRect(-w / 2, -h / 2, w, h)
       ctx.restore()
     }
+  }
+
+  // The box being dragged to select several stickers
+  if (marquee && guides) {
+    const x = Math.min(marquee.x0, marquee.x1) * scale
+    const y = Math.min(marquee.y0, marquee.y1) * scale
+    const w = Math.abs(marquee.x1 - marquee.x0) * scale
+    const h = Math.abs(marquee.y1 - marquee.y0) * scale
+    ctx.save()
+    ctx.fillStyle = 'rgba(201, 143, 112, 0.12)'
+    ctx.fillRect(x, y, w, h)
+    ctx.strokeStyle = '#B8734F'
+    ctx.lineWidth = scale
+    ctx.setLineDash([4 * scale, 3 * scale])
+    ctx.strokeRect(x, y, w, h)
+    ctx.restore()
   }
 }
 

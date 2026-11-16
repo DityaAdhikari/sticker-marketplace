@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+
+{% set editing = product is not none %}
+
+{# Inline error under a field #}
+{% macro error(field) -%}
+    {% if errors.get(field) %}<p class="af-error" id="{{ field }}-error">{{ errors[field] }}</p>{% endif %}
+{%- endmacro %}
+{% macro invalid(field) -%}
+    {% if errors.get(field) %}aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}
+{%- endmacro %}
+
+{% block title %}{{ 'Edit ' ~ product.name if editing else 'New Sticker' }} - StickerNest{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/artist-form.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="af">
+
+    <div class="af-head">
+        <a href="{{ url_for('artist_dashboard') }}" class="af-back"><i class="fa-solid fa-arrow-left"></i> Dashboard</a>
+        <h1>{{ product.name if editing else 'New sticker' }}</h1>
+        {% if editing %}
+            {% set state = {'pending': ('In review', 'pending'), 'rejected': ('Changes needed', 'rejected')}.get(product.status, ('Live' if product.is_live else 'Unpublished', 'approved' if product.is_live else 'pending')) %}
+            <span class="af-status af-status-{{ state[1] }}">{{ state[0] }}</span>
+        {% endif %}
+    </div>
+
+    {% if editing and product.status == 'rejected' and product.review and product.review.admin_note %}
+        <div class="af-note af-note-alert">
+            <i class="fa-solid fa-circle-exclamation"></i>
+            <span><strong>Reviewer's note:</strong> {{ product.review.admin_note }}</span>
+        </div>
+    {% endif %}
+
+    <form method="POST" enctype="multipart/form-data" class="af-form" novalidate
+          action="{{ url_for('edit_sticker', sticker_id=product.id) if editing else url_for('create_sticker') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if studio_asset %}<input type="hidden" name="studio_asset" value="{{ studio_asset }}">{% endif %}
+
+        <div class="af-main">
+
+            <!-- Product information -->
+            <section class="af-card">
+                <h2>Product Information</h2>
+
+                <div class="af-field">
+                    <label for="name">Sticker name</label>
+                    <input type="text" id="name" name="name" maxlength="100" required
+                           value="{{ values.get('name') or '' }}" placeholder="e.g. Kathmandu Temple Badge" {{ invalid('name') }}>
+                    {{ error('name') }}
+                </div>
+
+                <div class="af-row">
+                    <div class="af-field">
+                        <label for="category_id">Category</label>
+                        <select id="category_id" name="category_id" required {{ invalid('category_id') }}>
+                            <option value="">Select category</option>
+                            {% for category in categories %}
+                                <option value="{{ category.id }}" {{ 'selected' if values.get('category_id')|string == category.id|string }}>{{ category.name }}</option>
+                            {% endfor %}
+                        </select>
+                        {{ error('category_id') }}
+                    </div>
+                    <div class="af-field">
+                        <label for="price">Suggested price (Rs.)</label>
+                        <input type="number" id="price" name="price" step="0.01" min="1" required
+                               value="{{ values.get('price') or '' }}" placeholder="0.00" {{ invalid('price') }}>
+                        {{ error('price') }}
+                    </div>
+                </div>
+                <p class="af-hint">We review every sticker and set the final price before it goes live.</p>
+
+                <div class="af-field">
+                    <label for="description">Description</label>
+                    <textarea id="description" name="description" rows="4"
+                              placeholder="What it shows, where it sticks, anything that makes it special.">{{ values.get('description') or '' }}</textarea>
+                </div>
+            </section>
+
+            <!-- Images -->
+            <section class="af-card">
+                <h2>Images</h2>
+                <p class="af-sub">PNG, JPG or WebP. The main image is used on product cards.</p>
+
+                {% set main_src = url_for('static', filename='uploads/' + product.image) if editing
+                                  else (url_for('static', filename='uploads/' + studio_asset) if studio_asset else '') %}
+                <div class="af-media">
+                    <label class="af-main-image {{ 'has-error' if errors.get('image') }}" for="image">
+                        <img id="image-preview" alt="" {% if main_src %}src="{{ main_src }}"{% else %}hidden{% endif %}>
+                        <span class="af-empty" {% if main_src %}hidden{% endif %}>
+                            <i class="fa-regular fa-image"></i>
+                            <strong>Main image</strong>
+                            <small>Click to upload</small>
+                        </span>
+                        <span class="af-change">{{ 'Replace' if main_src else 'Choose' }} image</span>
+                        <input type="file" id="image" name="image" accept="image/png,image/jpeg,image/webp" class="visually-hidden">
+                    </label>
+
+                    <div class="af-slots" aria-label="Additional images">
+                        {% set photos = product.photos if editing else [] %}
+                        {% for photo in photos[:max_photos] %}
+                            <label class="af-slot filled">
+                                <img src="{{ url_for('static', filename='uploads/' + photo.filename) }}" alt="Additional image {{ loop.index }}">
+                                <span class="af-remove"><input type="checkbox" name="remove_photo" value="{{ photo.id }}"> Remove</span>
+                            </label>
+                        {% endfor %}
+                        {% for _ in range(max_photos - photos[:max_photos]|length) %}
+                            <label class="af-slot {{ 'has-error' if loop.index0 in errors.get('photo_slots', []) }}">
+                                <img alt="" hidden>
+                                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                                <span class="visually-hidden">Add an additional image</span>
+                                <input type="file" name="photos" accept="image/png,image/jpeg,image/webp" class="visually-hidden">
+                            </label>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% if studio_asset %}<p class="af-hint">Made in the Studio. Choose a file only to replace it.</p>{% endif %}
+                {{ error('image') }}
+                {{ error('photos') }}
+                <p class="af-error" id="upload-error" hidden></p>
+            </section>
+
+            <!-- Details -->
+            <section class="af-card">
+                <h2>Details</h2>
+                <p class="af-sub">Shown under "About this product". All optional.</p>
+                <div class="af-row af-row-3">
+                    <div class="af-field">
+                        <label for="material">Material</label>
+                        <input type="text" id="material" name="material" maxlength="120" value="{{ values.get('material') or '' }}" placeholder="Vinyl">
+                    </div>
+                    <div class="af-field">
+                        <label for="dimensions">Size</label>
+                        <input type="text" id="dimensions" name="dimensions" maxlength="60" value="{{ values.get('dimensions') or '' }}" placeholder="7.5 × 7.5 cm">
+                    </div>
+                    <div class="af-field">
+                        <label for="finish">Finish</label>
+                        <input type="text" id="finish" name="finish" maxlength="60" value="{{ values.get('finish') or '' }}" placeholder="Matte">
+                    </div>
+                </div>
+                <div class="af-field">
+                    <label for="tags">Tags</label>
+                    {% set tags = values.get('tags') or '' %}
+                    <input type="text" id="tags" name="tags" value="{{ tags if tags is string else tags|join(', ') }}"
+                           placeholder="himalaya, travel, laptop" {{ invalid('tags') }}>
+                    {{ error('tags') }}
+                    <p class="af-hint">Separate with commas. Shoppers find your sticker by these.</p>
+                </div>
+            </section>
+        </div>
+
+        <aside class="af-side">
+            <!-- How it will look in the shop -->
+            <section class="af-card">
+                <h2>Shop preview</h2>
+                <article class="af-preview">
+                    <div class="af-preview-media">
+                        <img id="preview-img" alt="" {% if main_src %}src="{{ main_src }}"{% else %}hidden{% endif %}>
+                        <i class="fa-regular fa-image" id="preview-noimg" {% if main_src %}hidden{% endif %}></i>
+                    </div>
+                    <div class="af-preview-body">
+                        <div class="af-preview-title">
+                            <strong id="preview-name">{{ values.get('name') or 'Sticker name' }}</strong>
+                            <i class="fa-regular fa-heart" aria-hidden="true"></i>
+                        </div>
+                        <p class="af-preview-price" id="preview-price"></p>
+                        <p class="af-preview-artist">{{ artist.display_name }}</p>
+                        <span class="af-preview-buy">Buy Now</span>
+                    </div>
+                </article>
+            </section>
+
+            <div class="af-actions">
+                <button type="submit" class="af-btn af-btn-primary">
+                    <i class="fa-solid fa-paper-plane"></i> {{ 'Save and send for review' if editing else 'Submit for review' }}
+                </button>
+                <a href="{{ url_for('artist_dashboard') }}" class="af-btn">Cancel</a>
+            </div>
+        </aside>
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+    var MAX_BYTES = 16 * 1024 * 1024;
+    var uploadError = document.getElementById('upload-error');
+    var editing = {{ 'true' if editing or studio_asset else 'false' }};
+
+    function fileProblem(file) {
+        if (TYPES.indexOf(file.type) === -1) return '"' + file.name + '" isn\'t a PNG, JPG or WebP image.';
+        if (file.size > MAX_BYTES) return '"' + file.name + '" is larger than 16 MB.';
+        return '';
+    }
+    function showUploadError(box, message) {
+        box.classList.toggle('has-error', !!message);
+        uploadError.textContent = message;
+        uploadError.hidden = !message;
+    }
+
+    // Main image: preview it here and in the shop preview
+    var image = document.getElementById('image');
+    var preview = document.getElementById('image-preview');
+    image.addEventListener('change', function () {
+        var file = image.files[0];
+        if (!file) return;
+        var problem = fileProblem(file);
+        showUploadError(image.closest('.af-main-image'), problem);
+        if (problem) { image.value = ''; return; }
+        preview.src = URL.createObjectURL(file);
+        preview.hidden = false;
+        var empty = document.querySelector('.af-empty');
+        if (empty) empty.hidden = true;
+        var shown = document.getElementById('preview-img');
+        shown.src = preview.src;
+        shown.hidden = false;
+        document.getElementById('preview-noimg').hidden = true;
+    });
+
+    // Each empty slot previews the image picked for it
+    document.querySelectorAll('.af-slot input[type="file"]').forEach(function (input) {
+        input.addEventListener('change', function () {
+            var slot = input.closest('.af-slot');
+            var img = slot.querySelector('img');
+            var file = input.files[0];
+            var problem = file ? fileProblem(file) : '';
+            if (problem) input.value = '';
+            showUploadError(slot, problem);
+            var ok = file && !problem;
+            img.hidden = !ok;
+            if (ok) img.src = URL.createObjectURL(file);
+            slot.classList.toggle('filled', !!ok);
+        });
+    });
+
+    // Shop preview: name and price as you type
+    var name = document.getElementById('name');
+    var price = document.getElementById('price');
+    function rupees(value) {
+        var n = parseFloat(value);
+        if (!(n > 0)) return 'Rs. 0';
+        var whole = Math.floor(n), paisa = Math.round((n - whole) * 100);
+        var digits = String(whole), last = digits.slice(-3), rest = digits.slice(0, -3);
+        if (rest) last = rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + last;
+        return 'Rs. ' + last + (paisa ? '.' + String(paisa).padStart(2, '0') : '');
+    }
+    function syncPreview() {
+        document.getElementById('preview-name').textContent = name.value.trim() || 'Sticker name';
+        document.getElementById('preview-price').textContent = rupees(price.value);
+    }
+    name.addEventListener('input', syncPreview);
+    price.addEventListener('input', syncPreview);
+    syncPreview();
+
+    // Required fields: checked before sending, the field turns red
+    var checks = [
+        [name, function () { return name.value.trim() ? '' : 'Give the sticker a name.'; }],
+        [document.getElementById('category_id'), function (el) { return el.value ? '' : 'Choose a category.'; }],
+        [price, function () { return parseFloat(price.value) >= 1 ? '' : 'Enter a price of at least Rs. 1.'; }],
+        [image, function () { return editing || image.files.length ? '' : 'Upload the main image.'; }],
+    ];
+    function setFieldError(input, message) {
+        var box = input.closest('.af-main-image');
+        var holder = box ? box.closest('section') : input.closest('.af-field');
+        var id = input.id + '-client-error';
+        var note = document.getElementById(id);
+        if (message) {
+            input.setAttribute('aria-invalid', 'true');
+            if (!note) {
+                note = document.createElement('p');
+                note.className = 'af-error';
+                note.id = id;
+                holder.appendChild(note);
+            }
+            note.textContent = message;
+        } else {
+            input.removeAttribute('aria-invalid');
+            if (note) note.remove();
+        }
+        if (box) box.classList.toggle('has-error', !!message);
+    }
+    document.querySelector('.af-form').addEventListener('submit', function (event) {
+        var first = null;
+        checks.forEach(function (check) {
+            var message = check[1](check[0]);
+            setFieldError(check[0], message);
+            if (message && !first) first = check[0];
+        });
+        if (first) {
+            event.preventDefault();
+            (first.closest('.af-main-image') || first).scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    });
+    checks.forEach(function (check) {
+        var el = check[0];
+        el.addEventListener(el.tagName === 'SELECT' || el.type === 'file' ? 'change' : 'input', function () {
+            if (el.getAttribute('aria-invalid') === 'true' && !check[1](el)) setFieldError(el, '');
+        });
+    });
+
+    var marked = document.querySelector('[aria-invalid="true"], .af-main-image.has-error, .af-slot.has-error');
+    if (marked) marked.scrollIntoView({ block: 'center' });
+})();
+</script>
+{% endblock %}

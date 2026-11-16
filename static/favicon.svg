@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- StickerNest: a terracotta sticker with its corner peeling up -->
+  <path d="M14 4h36a10 10 0 0 1 10 10v26L40 60H14A10 10 0 0 1 4 50V14A10 10 0 0 1 14 4z" fill="#C98F70"/>
+  <path d="M60 40H48a8 8 0 0 0-8 8v12z" fill="#F1E9DF"/>
+  <path d="M60 40H48a8 8 0 0 0-8 8v12" fill="none" stroke="#493326" stroke-width="2.5" stroke-linejoin="round"/>
+  <text x="27" y="43" text-anchor="middle" font-family="Poppins, 'Segoe UI', Arial, sans-serif" font-weight="800" font-size="34" fill="#493326">S</text>
+</svg>

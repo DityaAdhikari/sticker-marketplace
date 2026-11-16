@@ -65,3 +65,44 @@ export function saveDesign({ id, title, data, thumbnail }) {
 export function deleteDesign(id) {
   return request(`/api/studio/designs/${id}`, { method: 'DELETE' })
 }
+
+// ---------- Image library ----------
+
+export function getLibrary() {
+  return request('/api/studio/library')
+}
+
+// One image per request keeps each upload under the server's size limit.
+export function uploadLibraryImage(file, folderId) {
+  const form = new FormData()
+  form.append('files', file, file.name)
+  if (folderId) form.append('folder_id', folderId)
+  return request('/api/studio/library/images', { method: 'POST', body: form })
+}
+
+export function moveLibraryImages(ids, folderId) {
+  return request('/api/studio/library/images/move', {
+    method: 'POST',
+    json: { ids, folder_id: folderId ?? null },
+  })
+}
+
+export function deleteLibraryImages(ids) {
+  return request('/api/studio/library/images/delete', { method: 'POST', json: { ids } })
+}
+
+export function createLibraryFolder(name) {
+  return request('/api/studio/library/folders', { method: 'POST', json: { name } }).then(
+    (data) => data.folder,
+  )
+}
+
+export function renameLibraryFolder(id, name) {
+  return request(`/api/studio/library/folders/${id}`, { method: 'PATCH', json: { name } }).then(
+    (data) => data.folder,
+  )
+}
+
+export function deleteLibraryFolder(id) {
+  return request(`/api/studio/library/folders/${id}`, { method: 'DELETE' })
+}

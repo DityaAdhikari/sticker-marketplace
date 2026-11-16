@@ -4,13 +4,14 @@ from werkzeug import Response
 from werkzeug.utils import secure_filename
 import csv
 import io
+import logging
 import math
 import os
 import re
 
 from flask_wtf.csrf import CSRFProtect, CSRFError
 from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, make_response, abort
-from models import db, User, Sticker, Artist, Category, Wishlist ,Purchase, StickerPhoto, StickerSpec, Follow, NotificationPreference, PrivacyPreference, StickerReview, CartItem, Order, OrderItem, StickerListing, ArtistAccount, SaleSplit, ProductReview, UserAccount, LoginEvent, AccountEvent, AdminNote, SecurityEvent, AuthToken
+from models import db, User, Sticker, Artist, Category, Wishlist ,Purchase, StickerPhoto, StickerSpec, Follow, NotificationPreference, PrivacyPreference, StickerReview, CartItem, Order, OrderItem, StickerListing, ArtistAccount, SaleSplit, ProductReview, UserAccount, LoginEvent, AccountEvent, AdminNote, SecurityEvent, AuthToken, StaffRole, Design, ProfileCover
 from studio_api import studio_api, studio_asset_exists, claim_studio_asset, save_upload, remove_upload, image_extension
 
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -28,6 +29,7 @@ load_dotenv()
 # Reads payment keys from the environment, so import after load_dotenv()
 from payments import payments
 import payments as payment_ops
+import staff
 from currency import format_rupees, format_paisa
 import admin_stats
 import earnings
@@ -92,6 +94,7 @@ DUMMY_PASSWORD_HASH = generate_password_hash(secrets.token_hex(16))
 
 
 ADMIN_EMAIL = "adhikari2186@gmail.com"
+staff.OWNER_EMAIL = ADMIN_EMAIL
 
 app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get(
     "DATABASE_URL",
@@ -102,6 +105,19 @@ app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get(
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
 
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+
+class _QuietAssetLog(logging.Filter):
+    """Drop the dev server's routine "GET /static/... 200/304" lines so the
+    console only shows page requests and real problems (4xx/5xx)."""
+
+    _noise = re.compile(r'"GET /(?:static|studio/assets)/\S* HTTP/[\d.]+" (?:200|304) ')
+
+    def filter(self, record):
+        return not self._noise.search(record.getMessage())
+
+
+logging.getLogger("werkzeug").addFilter(_QuietAssetLog())
 
 db.init_app(app)
 app.register_blueprint(studio_api)
@@ -146,6 +162,23 @@ def csrf_failed(error):
 
 
 @app.before_request
+def check_staff_access():
+    """Every /admin URL belongs to a section; staff only reach the
+    sections their role opens. Pages they can't open send them to one
+    they can, so a shared link never shows an error."""
+    if not request.path.startswith("/admin") or "user_id" not in session:
+        return None
+    user = db.session.get(User, session["user_id"])
+    if not user or user.role != "admin" or staff.allowed_path(user, request.path):
+        return None
+    landing = staff.landing_endpoint(user)
+    if request.method == "GET" and request.path in ("/admin", "/admin/", "/admin/dashboard") and landing:
+        return redirect(url_for(landing))
+    flash("Your staff role doesn't include that part of the admin panel.")
+    return redirect(url_for(landing) if landing else url_for("home"))
+
+
+@app.before_request
 def sign_out_blocked_users():
     """A user blocked while logged in is signed out on their next request."""
     user_id = session.get("user_id")
@@ -173,8 +206,8 @@ def sign_out_blocked_users():
 # Home page "Featured Stickers": two full rows of five.
 FEATURED_LIMIT = 10
 
-# Thumbnails in static/images/category/thumbs/ (made from the full-size
-# sticker art in static/images/category/). Unlisted categories show their icon.
+# Thumbnails in static/images/category/thumbs/. Unlisted categories show
+# their icon.
 CATEGORY_IMAGES = {
     "Animals": "animals.webp",
     "Anime": "anime.webp",
@@ -375,8 +408,37 @@ def inject_navbar():
         nav_categories=Category.query.order_by(Category.name).all(),
         nav_user=nav_user,
         cart_count=cart_count,
-        admin_nav_counts=admin_nav_counts
+        admin_nav_counts=admin_nav_counts,
+        admin_alerts=lambda counts: admin_alerts(counts, nav_user),
+        staff_can=lambda section: staff.can(nav_user, section),
+        staff_role_label=staff.role_label(nav_user) if nav_user and nav_user.role == "admin" else None
     )
+
+
+def admin_alerts(counts, user):
+    """Things waiting for someone, for the bell menu: (icon, text, url),
+    only from sections this staff member can open."""
+    items = []
+    if staff.can(user, "products") and counts["pending_stickers"]:
+        n = counts["pending_stickers"]
+        items.append(("fa-note-sticky", f"{n} {'product' if n == 1 else 'products'} waiting for review",
+                      url_for("admin_stickers", status="pending")))
+    if staff.can(user, "artists") and counts["pending_applications"]:
+        n = counts["pending_applications"]
+        items.append(("fa-palette", f"{n} artist {'application' if n == 1 else 'applications'}",
+                      url_for("admin_artists", tab="applications")))
+    if staff.can(user, "orders"):
+        to_ship = payment_ops.Order.query.outerjoin(
+            payment_ops.OrderFulfilment, payment_ops.OrderFulfilment.order_id == Order.id
+        ).filter(payment_ops.fulfilment_expr() == "processing").count()
+        if to_ship:
+            items.append(("fa-truck-fast", f"{to_ship} {'order' if to_ship == 1 else 'orders'} to ship",
+                          url_for("payments.admin_orders", fulfilment="processing")))
+    if staff.can(user, "security") and counts["open_suspicious"]:
+        n = counts["open_suspicious"]
+        items.append(("fa-triangle-exclamation", f"{n} suspicious login {'event' if n == 1 else 'events'} to review",
+                      url_for("admin_security")))
+    return items
 
 
 def admin_nav_counts():
@@ -392,6 +454,13 @@ def admin_nav_counts():
             SecurityEvent.kind == "suspicious", SecurityEvent.reviewed_at.is_(None)
         ).count(),
     }
+
+@app.route("/favicon.ico")
+def favicon():
+    # Browsers ask for /favicon.ico on pages without a <link rel="icon">
+    # (PDF invoices, JSON); point them at the real icon instead of a 404.
+    return redirect(url_for("static", filename="favicon.svg"), code=301)
+
 
 @app.route("/")
 def home():
@@ -648,6 +717,30 @@ def artist_profile(artist_id):
             .all()
         )
 
+    # Sort menu above the sticker grid (newest first by default)
+    sort = request.args.get("sort", "latest")
+    if sort not in ARTIST_STICKER_SORTS:
+        sort = "latest"
+    if sort == "popular":
+        stickers.sort(key=lambda s: like_counts.get(s.id, 0), reverse=True)
+    elif sort == "price_low":
+        stickers.sort(key=lambda s: s.price)
+    elif sort == "price_high":
+        stickers.sort(key=lambda s: s.price, reverse=True)
+
+    # Artists this artist follows, for the Following tab
+    following = []
+    if artist.user_id:
+        following = [
+            followed for followed in (
+                Artist.query.join(Follow, Follow.artist_id == Artist.id)
+                .filter(Follow.user_id == artist.user_id)
+                .order_by(Follow.created_at.desc())
+                .all()
+            )
+            if not followed.is_suspended
+        ]
+
     liked_ids = set()
     if "user_id" in session:
         liked_ids = {
@@ -664,8 +757,85 @@ def artist_profile(artist_id):
         liked_ids=liked_ids,
         is_owner=artist.user_id is not None and artist.user_id == session.get("user_id"),
         followers_count=Follow.query.filter_by(artist_id=artist.id).count(),
-        is_following=artist.id in followed_artist_ids()
+        is_following=artist.id in followed_artist_ids(),
+        sort=sort,
+        sort_options=ARTIST_STICKER_SORTS,
+        following=following,
     )
+
+
+ARTIST_STICKER_SORTS = {
+    "latest": "Latest first",
+    "popular": "Most liked",
+    "price_low": "Price: low to high",
+    "price_high": "Price: high to low",
+}
+
+
+def back_to_own_page(user):
+    """After a cover/photo change, return to the page the form was on:
+    the public artist page or My Profile (the default)."""
+    if request.form.get("next") == "artist" and user.artist:
+        return redirect(url_for("artist_profile", artist_id=user.artist.id))
+    return redirect(url_for("profile"))
+
+
+@app.route("/profile/cover", methods=["POST"])
+def upload_profile_cover():
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    user = User.query.get_or_404(session["user_id"])
+
+    image = save_upload(request.files.get("cover_image"), "covers")
+    if not image:
+        flash("Please choose a PNG, JPG or WebP image for your cover.")
+        return back_to_own_page(user)
+
+    cover = user.profile_cover
+    if cover:
+        remove_upload(cover.image)
+        cover.image = image
+    else:
+        db.session.add(ProfileCover(user_id=user.id, image=image))
+    db.session.commit()
+
+    flash("Cover image updated.")
+    return back_to_own_page(user)
+
+
+@app.route("/profile/cover/remove", methods=["POST"])
+def remove_profile_cover():
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    user = User.query.get_or_404(session["user_id"])
+
+    cover = user.profile_cover
+    if cover:
+        remove_upload(cover.image)
+        db.session.delete(cover)
+        db.session.commit()
+        flash("Cover image removed.")
+    return back_to_own_page(user)
+
+
+@app.route("/profile/photo", methods=["POST"])
+def upload_profile_photo():
+    """The pencil button on the profile photo."""
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    user = User.query.get_or_404(session["user_id"])
+
+    # Checks the file really is an image, not just its name
+    image = save_upload(request.files.get("profile_image"), "")
+    if not image:
+        flash("Please choose a PNG, JPG or WebP image for your profile photo.")
+        return back_to_own_page(user)
+
+    user.profile_image = image
+    db.session.commit()
+    flash("Profile photo updated.")
+    return back_to_own_page(user)
+
 
 @app.route("/apply-artist", methods=["POST"])
 def apply_artist():
@@ -676,16 +846,16 @@ def apply_artist():
 
     if user.role == "admin":
         flash("Admin accounts cannot apply as artists.")
-        return redirect(url_for("profile"))
+        return redirect(url_for("settings", tab="artist"))
 
     if user.role == "artist":
         flash("You are already an artist.")
-        return redirect(url_for("profile"))
+        return redirect(url_for("settings", tab="artist"))
 
     account = user.artist_account
     if account and account.status == "pending":
         flash("Your application is already with our team.")
-        return redirect(url_for("profile"))
+        return redirect(url_for("settings", tab="artist"))
 
     portfolio = (request.form.get("portfolio_url") or "").strip()[:255]
     if portfolio and not re.match(r"^https?://", portfolio):
@@ -706,7 +876,7 @@ def apply_artist():
     db.session.commit()
 
     flash("Application sent! We'll review it and let you know here on your profile.")
-    return redirect(url_for("profile"))
+    return redirect(url_for("settings", tab="artist"))
 
 
 def approve_artist_application(user, admin):
@@ -872,7 +1042,7 @@ def login():
         flash("Welcome back!")
 
         if user.role == "admin":
-            return redirect(url_for("admin_dashboard"))
+            return redirect(url_for(staff.landing_endpoint(user) or "home"))
 
         return redirect(url_for("home"))
 
@@ -981,8 +1151,23 @@ def profile():
     following_count=len(following),
     wishlist_count=len(wishlist_items),
     purchased_count=len(purchases),
-    created_count=len(created_stickers)
+    created_count=len(created_stickers),
+    # Sheets saved from the Studio ("Save to account"), newest first
+    designs=Design.query.filter_by(user_id=user.id).order_by(Design.updated_at.desc()).all()
 )
+
+
+@app.route("/profile/designs/<int:design_id>/delete", methods=["POST"])
+def delete_design(design_id):
+    """Remove a Studio sheet from the owner's collection."""
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    design = Design.query.filter_by(id=design_id, user_id=session["user_id"]).first_or_404()
+    remove_upload(design.thumbnail)
+    db.session.delete(design)
+    db.session.commit()
+    flash(f"\"{design.title}\" deleted from your collection.")
+    return redirect(url_for("profile") + "#collection")
 
 @app.route("/edit-profile", methods=["GET", "POST"])
 def edit_profile():
@@ -998,27 +1183,17 @@ def edit_profile():
         user.bio = request.form["bio"]
         user.location = request.form["location"]
 
-        # Profile picture
+        # Profile picture: only real PNG/JPG/WebP images are saved
         file = request.files.get("profile_image")
 
         if file and file.filename:
-
-            original_name = secure_filename(file.filename)
-            extension = os.path.splitext(original_name)[1].lower()
-            filename = f"{uuid.uuid4().hex}{extension}"
-
-            upload_folder = os.path.join(
-                app.static_folder,
-                "uploads"
-            )
-
-            os.makedirs(upload_folder, exist_ok=True)
-
-            file.save(
-                os.path.join(upload_folder, filename)
-            )
-
-            user.profile_image = filename
+            image = save_upload(file, "")
+            if not image:
+                flash("Please choose a PNG, JPG or WebP image for your profile photo.")
+                if request.form.get("next") == "settings":
+                    return redirect(url_for("settings", tab="profile"))
+                return redirect(url_for("edit_profile"))
+            user.profile_image = image
 
         db.session.commit()
 
@@ -1075,184 +1250,163 @@ def artist_dashboard():
 
 
 
-@app.route("/create-sticker", methods=["GET", "POST"])
-def create_sticker():
+def current_artist_or_redirect():
+    """(user, artist, None) for a signed-in, active artist, or
+    (None, None, redirect)."""
     if "user_id" not in session:
-        return redirect(url_for("login"))
-
-    user = User.query.get(session["user_id"])
-
-    if user.role != "artist":
+        return None, None, redirect(url_for("login"))
+    user = db.session.get(User, session["user_id"])
+    if not user or user.role != "artist":
         flash("Access denied.")
-        return redirect(url_for("profile"))
-
+        return None, None, redirect(url_for("profile"))
     artist = Artist.query.filter_by(user_id=user.id).first()
-
     if not artist:
         flash("Artist profile not found.")
-        return redirect(url_for("profile"))
-
+        return None, None, redirect(url_for("profile"))
     blocked = artist_tools_blocked(artist)
     if blocked:
-        return blocked
+        return None, None, blocked
+    return user, artist, None
 
-    categories = Category.query.all()
 
-    # A sticker sent over from the Print Studio, e.g. ?studio_asset=studio/<id>.png
-    studio_asset = request.values.get("studio_asset", "")
+def parse_artist_product(form):
+    """(values, errors) for the artist product form. The artist only
+    suggests a price; the admin sets the real one when approving."""
+    values, errors = {}, {}
+
+    values["name"] = " ".join((form.get("name") or "").split())[:100]
+    if not values["name"]:
+        errors["name"] = "Give the sticker a name."
+
+    values["description"] = (form.get("description") or "").strip()[:2000]
+
+    category = db.session.get(Category, form.get("category_id", type=int) or 0)
+    if not category:
+        errors["category_id"] = "Choose a category."
+    values["category_id"] = category.id if category else None
+
+    raw_price = (form.get("price") or "").strip()
+    try:
+        price = round(float(raw_price), 2)
+    except ValueError:
+        price = None
+    if price is None or price < 1 or price > 100000:
+        errors["price"] = "Enter a price between Rs. 1 and Rs. 1,00,000."
+    values["price"] = price
+
+    tags = []
+    for tag in (form.get("tags") or "").split(","):
+        tag = re.sub(r"\s+", " ", tag).strip().lower()[:30]
+        if tag and tag not in tags:
+            tags.append(tag)
+    if len(tags) > MAX_TAGS:
+        errors["tags"] = f"Use at most {MAX_TAGS} tags."
+    values["tags"] = tags
+
+    for field, limit in (("material", 120), ("dimensions", 60), ("finish", 60)):
+        values[field] = (form.get(field) or "").strip()[:limit]
+    return values, errors
+
+
+def artist_product_page(user, artist, sticker=None):
+    """Create (sticker None) or edit an artist's sticker. Both go to the
+    admin for review; nothing is in the shop until approved."""
+    editing = sticker is not None
+
+    # A sticker sent over from the Studio, e.g. ?studio_asset=studio/<id>.png
+    studio_asset = "" if editing else request.values.get("studio_asset", "")
     if studio_asset and not studio_asset_exists(studio_asset):
-        flash("That studio sticker could not be found. Please send it again.")
+        flash("That Studio sticker could not be found. Please send it again.")
         studio_asset = ""
 
-    def show_form():
+    def show(values, errors):
         return render_template(
-            "artist/create_sticker.html",
-            user=user,
-            categories=categories,
-            studio_asset=studio_asset,
-            form=request.values,
-            max_photos=MAX_EXTRA_PHOTOS
-        )
+            "artist/product_form.html",
+            artist=artist, product=sticker, values=values, errors=errors,
+            categories=Category.query.order_by(Category.name).all(),
+            studio_asset=studio_asset, max_photos=MAX_EXTRA_PHOTOS,
+        ), 400 if errors else 200
 
-    if request.method == "POST":
-
-        name = request.form.get("name")
-        description = request.form.get("description")
-        price = request.form.get("price")
-        category_id = request.form.get("category_id")
-        image = request.files.get("image")
-        has_upload = bool(image and image.filename)
-
-        if not name or not price or not category_id or not (has_upload or studio_asset):
-            flash("Please fill in all required fields.")
-            return show_form()
-
-        # An uploaded file wins over the studio sticker.
-        if has_upload:
-            filename = secure_filename(image.filename)
-
-            if not filename:
-                flash("Invalid image file.")
-                return show_form()
-
-            upload_folder = os.path.join(
-                app.static_folder,
-                "uploads"
-            )
-
-            os.makedirs(upload_folder, exist_ok=True)
-
-            image.save(
-                os.path.join(upload_folder, filename)
-            )
+    if request.method == "GET":
+        if editing:
+            spec = sticker.spec
+            values = {
+                "name": sticker.name, "description": sticker.description or "",
+                "category_id": sticker.category_id,
+                "price": sticker.review.proposed_price if sticker.review and sticker.status != "approved" else sticker.price,
+                "tags": (sticker.listing.tags if sticker.listing and sticker.listing.tags else ""),
+                "material": spec.material if spec else "", "dimensions": spec.dimensions if spec else "",
+                "finish": spec.finish if spec else "",
+            }
         else:
-            filename = claim_studio_asset(studio_asset)
+            values = {"name": request.args.get("name", ""), "category_id": request.args.get("category_id", type=int)}
+        return show(values, {})
 
-        # The artist's price is a suggestion; the admin sets the final
-        # price when approving. Until then the sticker stays hidden.
-        sticker = Sticker(
-            name=name,
-            description=description,
-            price=float(price),
-            image=filename,
-            artist_id=artist.id,
-            category_id=int(category_id)
-        )
-        sticker.review = StickerReview(proposed_price=float(price))
+    values, errors = parse_artist_product(request.form)
+    # The main image is only optional when editing or coming from the Studio
+    check_product_images(errors, editing=editing or bool(studio_asset))
+    if errors:
+        flash("Please fix the highlighted fields.")
+        return show({**request.form.to_dict(), **values}, errors)
 
+    image = request.files.get("image")
+    new_image = save_upload(image, "products") if image and image.filename else None
+    if not editing:
+        sticker = Sticker(artist_id=artist.id, image=new_image or claim_studio_asset(studio_asset))
         db.session.add(sticker)
-        skipped = save_sticker_details(sticker, request.form, request.files)
-        db.session.commit()
+    elif new_image:
+        # Only remove files this form saved, never a shared or older upload
+        if sticker.image and sticker.image.startswith("products/"):
+            remove_upload(sticker.image)
+        sticker.image = new_image
 
-        flash("Sticker submitted! It will appear in the shop once an admin approves it.")
-        if skipped:
-            flash(f"{skipped} extra photo(s) skipped: use PNG, JPG or WebP, up to {MAX_EXTRA_PHOTOS} photos.")
-        return redirect(url_for("artist_dashboard"))
+    sticker.name = values["name"]
+    sticker.description = values["description"] or None
+    sticker.category_id = values["category_id"]
+    if not editing:
+        sticker.price = values["price"]
 
-    return show_form()
+    # Every save goes (back) to the admin; the live price only changes when
+    # the admin approves the suggested one
+    review = sticker.review or StickerReview(proposed_price=values["price"])
+    sticker.review = review
+    review.status = "pending"
+    review.proposed_price = values["price"]
+    review.admin_note = None
+    review.submitted_at = datetime.utcnow()
+    review.reviewed_at = None
+
+    listing = sticker.listing or StickerListing()
+    sticker.listing = listing
+    listing.tags = ",".join(values["tags"]) or None
+
+    save_sticker_details(sticker, request.form, request.files)
+    db.session.commit()
+
+    flash("Sticker updated and sent for review." if editing else
+          "Sticker submitted! It will appear in the shop once it's approved.")
+    return redirect(url_for("artist_dashboard"))
+
+
+@app.route("/create-sticker", methods=["GET", "POST"])
+def create_sticker():
+    user, artist, denied = current_artist_or_redirect()
+    if denied:
+        return denied
+    return artist_product_page(user, artist)
+
 
 @app.route("/artist/sticker/edit/<int:sticker_id>", methods=["GET", "POST"])
 @app.route("/edit-sticker/<int:sticker_id>", methods=["GET", "POST"])
 def edit_sticker(sticker_id):
-
-    if "user_id" not in session:
-        return redirect(url_for("login"))
-
-    user = User.query.get(session["user_id"])
-
-    if user.role != "artist":
-        flash("Access denied.")
-        return redirect(url_for("profile"))
-
-    artist = Artist.query.filter_by(user_id=user.id).first()
-
-    if not artist:
-        flash("Artist profile not found.")
-        return redirect(url_for("profile"))
-
-    blocked = artist_tools_blocked(artist)
-    if blocked:
-        return blocked
-
+    user, artist, denied = current_artist_or_redirect()
+    if denied:
+        return denied
     sticker = Sticker.query.get_or_404(sticker_id)
-
-    # Make sure this artist owns the sticker
     if sticker.artist_id != artist.id:
         flash("You can only edit your own stickers.")
         return redirect(url_for("artist_dashboard"))
-
-    categories = Category.query.all()
-
-    if request.method == "POST":
-        sticker.name = request.form.get("name")
-        sticker.description = request.form.get("description")
-        sticker.category_id = int(request.form.get("category_id"))
-
-        # Any edit goes back to the admin for review. The live price only
-        # changes when the admin approves the suggested one.
-        proposed_price = float(request.form.get("price"))
-        if not sticker.review:
-            sticker.review = StickerReview(proposed_price=proposed_price)
-        sticker.review.status = "pending"
-        sticker.review.proposed_price = proposed_price
-        sticker.review.admin_note = None
-        sticker.review.submitted_at = datetime.utcnow()
-        sticker.review.reviewed_at = None
-
-        image = request.files.get("image")
-
-        if image and image.filename:
-            filename = secure_filename(image.filename)
-
-            upload_folder = os.path.join(
-                app.static_folder,
-                "uploads"
-            )
-
-            os.makedirs(upload_folder, exist_ok=True)
-
-            image.save(
-                os.path.join(upload_folder, filename)
-            )
-
-            sticker.image = filename
-
-        skipped = save_sticker_details(sticker, request.form, request.files)
-        db.session.commit()
-
-        flash("Sticker updated and sent for admin review.")
-        if skipped:
-            flash(f"{skipped} extra photo(s) skipped: use PNG, JPG or WebP, up to {MAX_EXTRA_PHOTOS} photos.")
-        return redirect(url_for("artist_dashboard"))
-
-    return render_template(
-        "artist/edit_sticker.html",
-        user=user,
-        artist=artist,
-        sticker=sticker,
-        categories=categories,
-        max_photos=MAX_EXTRA_PHOTOS
-    )
+    return artist_product_page(user, artist, sticker)
 
 @app.route("/delete-sticker/<int:sticker_id>", methods=["POST"])
 def delete_sticker(sticker_id):
@@ -2489,6 +2643,202 @@ def order_stats_by_user(user_ids):
     return {user_id: (int(paid or 0), int(total or 0), int(spent or 0)) for user_id, paid, total, spent in rows}
 
 
+# ---------------------------------------------------------------- Categories
+
+CATEGORY_ICON_CHOICES = (
+    "fa-solid fa-tag", "fa-solid fa-paw", "fa-solid fa-leaf", "fa-solid fa-mountain-sun",
+    "fa-solid fa-gamepad", "fa-solid fa-dragon", "fa-solid fa-quote-left", "fa-solid fa-plane",
+    "fa-solid fa-gopuram", "fa-solid fa-utensils", "fa-solid fa-music", "fa-solid fa-heart",
+    "fa-solid fa-star", "fa-solid fa-film", "fa-solid fa-futbol", "fa-solid fa-shapes",
+)
+
+
+@app.route("/admin/categories")
+def admin_categories():
+    admin, denied = admin_or_redirect()
+    if denied:
+        return denied
+    totals = dict(db.session.query(Sticker.category_id, func.count(Sticker.id)).group_by(Sticker.category_id).all())
+    live = dict(
+        db.session.query(Sticker.category_id, func.count(Sticker.id))
+        .filter(sticker_is_live()).group_by(Sticker.category_id).all()
+    )
+    return render_template(
+        "admin/categories.html",
+        categories=Category.query.order_by(Category.name).all(),
+        totals=totals, live=live, icons=CATEGORY_ICON_CHOICES,
+        has_image=CATEGORY_IMAGES,
+    )
+
+
+def category_form_values():
+    name = " ".join((request.form.get("name") or "").split())[:50]
+    icon = request.form.get("icon") or "fa-solid fa-tag"
+    if icon not in CATEGORY_ICON_CHOICES:
+        icon = "fa-solid fa-tag"
+    return name, icon
+
+
+def category_name_taken(name, exclude_id=None):
+    query = Category.query.filter(func.lower(Category.name) == name.lower())
+    if exclude_id:
+        query = query.filter(Category.id != exclude_id)
+    return query.first() is not None
+
+
+@app.route("/admin/categories/new", methods=["POST"])
+def admin_category_new():
+    admin, denied = admin_or_redirect()
+    if denied:
+        return denied
+    name, icon = category_form_values()
+    if not name:
+        flash("Give the category a name.")
+    elif category_name_taken(name):
+        flash(f"There's already a category called \"{name}\".")
+    else:
+        db.session.add(Category(name=name, icon=icon))
+        db.session.commit()
+        flash(f"Category \"{name}\" added.")
+    return redirect(url_for("admin_categories"))
+
+
+@app.route("/admin/categories/<int:category_id>/edit", methods=["POST"])
+def admin_category_edit(category_id):
+    admin, denied = admin_or_redirect()
+    if denied:
+        return denied
+    category = Category.query.get_or_404(category_id)
+    name, icon = category_form_values()
+    if not name:
+        flash("Give the category a name.")
+    elif category_name_taken(name, category.id):
+        flash(f"There's already a category called \"{name}\".")
+    else:
+        old = category.name
+        category.name, category.icon = name, icon
+        db.session.commit()
+        flash(f"Category \"{old}\" renamed to \"{name}\"." if old != name else "Category saved.")
+    return redirect(url_for("admin_categories"))
+
+
+@app.route("/admin/categories/<int:category_id>/delete", methods=["POST"])
+def admin_category_delete(category_id):
+    admin, denied = admin_or_redirect()
+    if denied:
+        return denied
+    category = Category.query.get_or_404(category_id)
+    used = Sticker.query.filter_by(category_id=category.id).count()
+    if used:
+        flash(f"\"{category.name}\" still has {used} {'product' if used == 1 else 'products'}. Move them to another category first.")
+    else:
+        db.session.delete(category)
+        db.session.commit()
+        flash(f"Category \"{category.name}\" deleted.")
+    return redirect(url_for("admin_categories"))
+
+
+# ---------------------------------------------------------------- Search (top bar)
+
+@app.route("/admin/search")
+def admin_search():
+    """One box for everything: order numbers, people, products, artists.
+    Each staff member only sees results from sections their role opens."""
+    admin, denied = admin_or_redirect()
+    if denied:
+        return denied
+    q = " ".join((request.args.get("q") or "").split())[:100]
+    results = {}
+    if q:
+        like = f"%{q}%"
+        order_number = re.fullmatch(r"(?:sn-?)?(\d+)", q, re.I)
+        if staff.can(admin, "orders"):
+            orders_q = Order.query.join(User, Order.user_id == User.id)
+            conditions = [User.email.ilike(like), User.name.ilike(like),
+                          Order.payment_reference.ilike(like), Order.transaction_id.ilike(like)]
+            if order_number:
+                conditions.append(Order.id == int(order_number.group(1)))
+            results["orders"] = orders_q.filter(db.or_(*conditions)).order_by(Order.id.desc()).limit(8).all()
+        if staff.can(admin, "users"):
+            results["users"] = User.query.filter(db.or_(User.name.ilike(like), User.email.ilike(like))) \
+                .order_by(User.name).limit(8).all()
+        if staff.can(admin, "products"):
+            results["products"] = Sticker.query.outerjoin(StickerListing, StickerListing.sticker_id == Sticker.id) \
+                .filter(db.or_(Sticker.name.ilike(like), StickerListing.tags.ilike(like), StickerListing.slug.ilike(like))) \
+                .order_by(Sticker.name).limit(8).all()
+        if staff.can(admin, "artists"):
+            results["artists"] = Artist.query.outerjoin(User, Artist.user_id == User.id) \
+                .filter(db.or_(Artist.name.ilike(like), Artist.handle.ilike(like), User.name.ilike(like))) \
+                .order_by(Artist.name).limit(8).all()
+        # An exact order number goes straight to the order
+        found = results.get("orders") or []
+        if order_number and len(found) >= 1 and found[0].id == int(order_number.group(1)) and \
+                sum(len(v) for v in results.values()) == 1:
+            return redirect(url_for("payments.admin_order_detail", order_id=found[0].id))
+    return render_template("admin/search.html", q=q, results=results,
+                           total=sum(len(v) for v in results.values()))
+
+
+@app.route("/admin/staff")
+def admin_staff():
+    admin, denied = admin_or_redirect()
+    if denied:
+        return denied
+    members = staff.staff_members()
+    rows = {row.user_id: row for row in StaffRole.query.all()}
+    return render_template(
+        "admin/staff.html",
+        members=members,
+        rows=rows,
+        roles=staff.ROLES,
+        sections=staff.SECTIONS,
+        role_of=staff.role_of,
+        is_owner=staff.is_owner,
+        prefill=request.args.get("email", ""),
+    )
+
+
+@app.route("/admin/staff/add", methods=["POST"])
+def admin_staff_add():
+    admin, denied = admin_or_redirect()
+    if denied:
+        return denied
+    email = (request.form.get("email") or "").strip().lower()
+    user = find_user_by_email(email) if email else None
+    if not user:
+        flash("No account uses that email. Ask them to register first, then add them here.")
+        return redirect(url_for("admin_staff", email=email))
+    try:
+        changed = staff.grant(user, request.form.get("role", ""), admin)
+    except staff.StaffError as error:
+        flash(str(error))
+        return redirect(url_for("admin_staff", email=email))
+    db.session.commit()
+    flash(f"{user.name} is now {staff.role_label(user)}." if changed else f"{user.name} already has that role.")
+    return redirect(url_for("admin_staff"))
+
+
+@app.route("/admin/staff/<int:user_id>/role", methods=["POST"])
+def admin_staff_role(user_id):
+    admin, denied = admin_or_redirect()
+    if denied:
+        return denied
+    user = User.query.get_or_404(user_id)
+    try:
+        if request.form.get("role") == "remove":
+            staff.revoke(user, admin)
+            message = f"{user.name} no longer has staff access."
+        else:
+            staff.grant(user, request.form.get("role", ""), admin)
+            message = f"{user.name} is now {staff.role_label(user)}."
+    except staff.StaffError as error:
+        flash(str(error))
+        return redirect(url_for("admin_staff"))
+    db.session.commit()
+    flash(message)
+    return redirect(url_for("admin_staff"))
+
+
 @app.route("/admin/users")
 def admin_users():
     admin, denied = admin_or_redirect()
@@ -3070,7 +3420,7 @@ def admin_analytics():
     return redirect(url_for("admin_dashboard", **request.args))
 
 
-SETTINGS_TABS = ["profile", "notifications", "security", "privacy"]
+SETTINGS_TABS = ["profile", "notifications", "security", "privacy", "artist"]
 
 @app.route("/settings")
 def settings():

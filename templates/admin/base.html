@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>{% block title %}Admin | StickerNest{% endblock %}</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
 
     <!-- Apply the saved theme and sidebar state before the page paints -->
     <script>
@@ -50,25 +51,31 @@
 
         <nav class="sidebar-nav">
 
+            {% if staff_can('overview') %}
             <div class="nav-group">
                 <button type="button" class="nav-group-label" aria-expanded="true">
                     Overview <i class="fa-solid fa-chevron-down"></i>
                 </button>
                 <ul>
+                    {% if staff_can('overview') %}
                     <li>
                         <a href="{{ url_for('admin_dashboard') }}"
                            class="{{ 'active' if endpoint == 'admin_dashboard' }}" title="Overview">
                             <i class="fa-solid fa-table-cells-large"></i><span>Overview</span>
                         </a>
                     </li>
+                    {% endif %}
                 </ul>
             </div>
+            {% endif %}
 
+            {% if staff_can('products') or staff_can('artists') or staff_can('users') %}
             <div class="nav-group">
                 <button type="button" class="nav-group-label" aria-expanded="true">
                     Marketplace <i class="fa-solid fa-chevron-down"></i>
                 </button>
                 <ul>
+                    {% if staff_can('products') %}
                     <li>
                         <a href="{{ url_for('admin_stickers') }}"
                            class="{{ 'active' if endpoint == 'admin_stickers' }}" title="Products">
@@ -78,6 +85,16 @@
                             {% endif %}
                         </a>
                     </li>
+                    {% endif %}
+                    {% if staff_can('products') %}
+                    <li>
+                        <a href="{{ url_for('admin_categories') }}"
+                           class="{{ 'active' if endpoint == 'admin_categories' }}" title="Categories">
+                            <i class="fa-solid fa-tags"></i><span>Categories</span>
+                        </a>
+                    </li>
+                    {% endif %}
+                    {% if staff_can('artists') %}
                     <li>
                         <a href="{{ url_for('admin_artists', tab='applications') if nav_counts.pending_applications else url_for('admin_artists') }}"
                            class="{{ 'active' if endpoint in ('admin_artists', 'admin_artist_detail') }}" title="Artists">
@@ -87,20 +104,26 @@
                             {% endif %}
                         </a>
                     </li>
+                    {% endif %}
+                    {% if staff_can('users') %}
                     <li>
                         <a href="{{ url_for('admin_users') }}"
                            class="{{ 'active' if endpoint in ('admin_users', 'admin_user_detail') }}" title="Users">
                             <i class="fa-regular fa-user"></i><span>Users</span>
                         </a>
                     </li>
+                    {% endif %}
                 </ul>
             </div>
+            {% endif %}
 
+            {% if staff_can('orders') %}
             <div class="nav-group">
                 <button type="button" class="nav-group-label" aria-expanded="true">
                     Commerce <i class="fa-solid fa-chevron-down"></i>
                 </button>
                 <ul>
+                    {% if staff_can('orders') %}
                     <li>
                         <a href="{{ url_for('payments.admin_orders') }}"
                            class="{{ 'active' if endpoint in ('payments.admin_orders', 'payments.admin_order_detail') }}" title="Orders">
@@ -110,14 +133,18 @@
                             {% endif %}
                         </a>
                     </li>
+                    {% endif %}
                 </ul>
             </div>
+            {% endif %}
 
+            {% if staff_can('security') or staff_can('staff') %}
             <div class="nav-group">
                 <button type="button" class="nav-group-label" aria-expanded="true">
                     Security <i class="fa-solid fa-chevron-down"></i>
                 </button>
                 <ul>
+                    {% if staff_can('security') %}
                     <li>
                         <a href="{{ url_for('admin_security') }}"
                            class="{{ 'active' if endpoint == 'admin_security' }}" title="Login &amp; security">
@@ -127,8 +154,18 @@
                             {% endif %}
                         </a>
                     </li>
+                    {% endif %}
+                    {% if staff_can('staff') %}
+                    <li>
+                        <a href="{{ url_for('admin_staff') }}"
+                           class="{{ 'active' if endpoint == 'admin_staff' }}" title="Staff">
+                            <i class="fa-solid fa-user-group"></i><span>Staff</span>
+                        </a>
+                    </li>
+                    {% endif %}
                 </ul>
             </div>
+            {% endif %}
 
         </nav>
 
@@ -148,11 +185,10 @@
                 <i class="fa-solid fa-bars"></i>
             </button>
 
-            <form class="topbar-search" action="{{ url_for('admin_stickers') }}" method="GET" role="search">
+            <form class="topbar-search" action="{{ url_for('admin_search') }}" method="GET" role="search">
                 <i class="fa-solid fa-magnifying-glass"></i>
-                <input type="hidden" name="status" value="all">
-                <input type="search" name="search" id="admin-search"
-                       placeholder="Search stickers or artists..." aria-label="Search stickers or artists">
+                <input type="search" name="q" id="admin-search" value="{{ request.args.get('q', '') if endpoint == 'admin_search' else '' }}"
+                       placeholder="Search orders, people, products..." aria-label="Search orders, people, products and artists">
                 <kbd>Ctrl K</kbd>
             </form>
 
@@ -161,11 +197,23 @@
                     <i class="fa-regular fa-moon"></i>
                 </button>
 
-                <a href="{{ url_for('admin_stickers', status='pending') }}" class="topbar-icon"
-                   aria-label="{{ nav_counts.pending_stickers }} stickers waiting for review">
-                    <i class="fa-regular fa-bell"></i>
-                    {% if nav_counts.pending_stickers %}<span class="topbar-dot"></span>{% endif %}
-                </a>
+                {% set alerts = admin_alerts(nav_counts) %}
+                <div class="bell-menu">
+                    <button type="button" class="topbar-icon" id="bell-toggle" aria-haspopup="true" aria-expanded="false"
+                            aria-controls="bell-dropdown"
+                            aria-label="{{ alerts|length }} {{ 'thing' if alerts|length == 1 else 'things' }} waiting">
+                        <i class="fa-regular fa-bell"></i>
+                        {% if alerts %}<span class="topbar-dot"></span>{% endif %}
+                    </button>
+                    <div class="profile-dropdown bell-dropdown" id="bell-dropdown" hidden>
+                        <div class="bell-head">Waiting for you</div>
+                        {% for icon, text, url in alerts %}
+                            <a href="{{ url }}"><i class="fa-solid {{ icon }}"></i> {{ text }}</a>
+                        {% else %}
+                            <p class="bell-empty"><i class="fa-regular fa-circle-check"></i> All caught up</p>
+                        {% endfor %}
+                    </div>
+                </div>
 
                 {% if nav_user %}
                     {% set initials = (nav_user.name.split()[:2] | map('first') | join)|upper %}
@@ -189,12 +237,12 @@
                                 </span>
                                 <span>
                                     <strong>{{ nav_user.name }}</strong>
-                                    <small>{{ nav_user.email }}</small>
+                                    <small>{{ staff_role_label or 'Staff' }} · {{ nav_user.email }}</small>
                                 </span>
                             </div>
                             <a href="{{ url_for('profile') }}"><i class="fa-regular fa-user"></i> My profile</a>
                             <a href="{{ url_for('settings') }}"><i class="fa-solid fa-gear"></i> Account settings</a>
-                            <a href="{{ url_for('admin_security') }}"><i class="fa-solid fa-shield-halved"></i> Login &amp; security</a>
+                            {% if staff_can('security') %}<a href="{{ url_for('admin_security') }}"><i class="fa-solid fa-shield-halved"></i> Login &amp; security</a>{% endif %}
                             <a href="{{ url_for('home') }}" target="_blank" rel="noopener"><i class="fa-solid fa-store"></i> View shop</a>
                             <div class="menu-sep"></div>
                             <a href="{{ url_for('logout') }}" class="profile-logout"><i class="fa-solid fa-arrow-right-from-bracket"></i> Log out</a>
@@ -321,6 +369,27 @@
         });
         document.addEventListener('click', function (event) {
             if (!profileMenu.hidden && !profileMenu.contains(event.target)) setProfileOpen(false);
+        });
+    }
+
+    // Bell menu
+    var bellToggle = document.getElementById('bell-toggle');
+    var bellMenu = document.getElementById('bell-dropdown');
+    function setBellOpen(open) {
+        bellMenu.hidden = !open;
+        bellToggle.setAttribute('aria-expanded', open);
+    }
+    if (bellToggle) {
+        bellToggle.addEventListener('click', function (event) {
+            event.stopPropagation();
+            if (profileMenu && !profileMenu.hidden) setProfileOpen(false);
+            setBellOpen(bellMenu.hidden);
+        });
+        document.addEventListener('click', function (event) {
+            if (!bellMenu.hidden && !bellMenu.contains(event.target)) setBellOpen(false);
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && !bellMenu.hidden) { setBellOpen(false); bellToggle.focus(); }
         });
     }
 

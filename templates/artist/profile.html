@@ -4,190 +4,165 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/cards.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/artist-profile.css') }}">
 {% endblock %}
 
 {% block content %}
 
-<div class="profile-page">
+{% set first_name = artist.display_name.split(' ')[0] %}
 
-    <section class="profile-header">
+<div class="profile-page artist-public">
 
-        <div class="profile-picture-wrapper">
+    <section class="ap-card">
 
-            {% if artist.profile_image %}
-
-                <img
-                    src="{{ url_for('static', filename='uploads/' + artist.profile_image) }}"
-                    alt="{{ artist.display_name }}"
-                    class="profile-picture"
-                >
-
-            {% else %}
-
-                <div class="profile-picture default-avatar">
-                    {{ artist.display_name[0]|upper }}
+        {# Banner: the artist's cover image, or a few of their stickers #}
+        <div class="ap-banner {{ 'has-cover' if artist.cover_image }}"
+             {% if artist.cover_image %}style="background-image: url('{{ url_for('static', filename='uploads/' + artist.cover_image) }}')"{% endif %}>
+            {% if not artist.cover_image and stickers %}
+                <div class="ap-banner-stickers" aria-hidden="true">
+                    {% for s in stickers[:5] %}
+                        <img src="{{ url_for('static', filename='uploads/' + s.image) }}" alt="" loading="lazy">
+                    {% endfor %}
                 </div>
-
             {% endif %}
 
+            {% if is_owner %}
+                <div class="ap-cover-tools">
+                    <form method="POST" action="{{ url_for('upload_profile_cover') }}"
+                          enctype="multipart/form-data" class="ap-cover-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="next" value="artist">
+                        <label class="ap-cover-btn">
+                            <i class="fa-solid fa-camera"></i>
+                            {{ 'Change cover' if artist.cover_image else 'Add cover image' }}
+                            <input type="file" name="cover_image" accept="image/png,image/jpeg,image/webp"
+                                   class="visually-hidden" onchange="this.form.submit()">
+                        </label>
+                        <noscript><button type="submit" class="ap-cover-btn">Upload</button></noscript>
+                    </form>
+                    {% if artist.cover_image %}
+                        <form method="POST" action="{{ url_for('remove_profile_cover') }}"
+                              onsubmit="return confirm('Remove your cover image?')">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="next" value="artist">
+                            <button type="submit" class="ap-cover-btn" aria-label="Remove cover image">
+                                <i class="fa-solid fa-trash-can"></i>
+                            </button>
+                        </form>
+                    {% endif %}
+                </div>
+            {% endif %}
         </div>
 
+        <div class="ap-head">
 
-        <div class="profile-info">
-
-            <h1>{{ artist.display_name }}</h1>
-
-            <p class="username">{{ artist.handle or '@' + artist.display_name }}</p>
-
-            {% if artist.display_bio %}
-
-                <p class="bio">
-                    {{ artist.display_bio }}
-                </p>
-
+            {% if artist.profile_image %}
+                <img src="{{ url_for('static', filename='uploads/' + artist.profile_image) }}"
+                     alt="{{ artist.display_name }}" class="ap-avatar">
             {% else %}
-
-                <p class="bio">
-                    No bio yet.
-                </p>
-
+                <div class="ap-avatar ap-avatar-initial">{{ artist.display_name[0]|upper }}</div>
             {% endif %}
 
+            <div class="ap-info">
+                <h1>{{ artist.display_name }}</h1>
+                <p class="ap-handle">{{ artist.handle or '@' + artist.display_name }}</p>
+                <p class="ap-bio">{{ artist.display_bio or 'No bio yet.' }}</p>
+                {% if artist.location %}
+                    <p class="ap-location"><i class="fa-solid fa-location-dot"></i> {{ artist.location }}</p>
+                {% endif %}
+            </div>
 
-            {% if artist.location %}
+            <div class="ap-stats">
+                <div class="ap-stat">
+                    <strong>{{ stickers|length }}</strong>
+                    <span>Stickers</span>
+                </div>
+                <div class="ap-stat">
+                    <strong>{{ total_likes }}</strong>
+                    <span>Likes</span>
+                </div>
+                <div class="ap-stat">
+                    <strong data-followers-for="{{ artist.id }}">{{ followers_count }}</strong>
+                    <span>Followers</span>
+                </div>
+            </div>
 
-                <p class="location">
-                    📍 {{ artist.location }}
-                </p>
-
-            {% endif %}
-
-
-            {% if not is_owner and artist.user_id %}
-
-                <div class="profile-actions">
+            <div class="ap-actions">
+                {% if is_owner %}
+                    <a href="{{ url_for('edit_profile') }}" class="ap-btn ap-btn-primary">Edit Profile</a>
+                    <a href="{{ url_for('artist_dashboard') }}" class="ap-btn ap-btn-soft">Artist Dashboard</a>
+                {% elif artist.user_id %}
                     <form method="POST" action="{{ url_for('toggle_follow', artist_id=artist.id) }}"
                           class="follow-form" data-artist-id="{{ artist.id }}">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit" class="follow-btn {{ 'following' if is_following }}"
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="follow-btn ap-btn ap-btn-primary {{ 'following' if is_following }}"
                                 data-name="{{ artist.display_name }}"
                                 aria-pressed="{{ 'true' if is_following else 'false' }}"
                                 aria-label="{{ 'Unfollow ' if is_following else 'Follow ' }}{{ artist.display_name }}">
                             {{ 'Following' if is_following else 'Follow' }}
                         </button>
                     </form>
-                </div>
-
-            {% endif %}
-
-
-            {% if is_owner %}
-
-                <div class="profile-actions">
-
-                    <a
-                        href="{{ url_for('edit_profile') }}"
-                        class="edit-profile-btn"
-                    >
-                        Edit Profile
-                    </a>
-
-                    <a
-                        href="{{ url_for('artist_dashboard') }}"
-                        class="artist-btn"
-                    >
-                        Artist Dashboard
-                    </a>
-
-                </div>
-
-            {% endif %}
-
+                {% endif %}
+                <button type="button" class="ap-btn ap-btn-soft ap-share"
+                        data-url="{{ url_for('artist_profile', artist_id=artist.id, _external=True) }}"
+                        data-title="{{ artist.display_name }} on StickerNest">
+                    <i class="fa-solid fa-share-nodes"></i> Share Profile
+                </button>
+                <span class="ap-share-status" role="status" aria-live="polite"></span>
+            </div>
         </div>
 
+        <nav class="ap-tabs" role="tablist" aria-label="{{ artist.display_name }}'s page">
+            <a href="#stickers" class="ap-tab" role="tab" data-tab="stickers" aria-controls="stickers">Stickers</a>
+            <a href="#about" class="ap-tab" role="tab" data-tab="about" aria-controls="about">About</a>
+            {% if artist.user_id %}
+                <a href="#following" class="ap-tab" role="tab" data-tab="following" aria-controls="following">
+                    Following <span class="ap-tab-count">{{ following|length }}</span>
+                </a>
+            {% endif %}
+        </nav>
     </section>
 
 
-    <section class="profile-stats">
+    {# ---------- Stickers ---------- #}
+    <section class="profile-section ap-panel" id="stickers" role="tabpanel">
+        <div class="ap-section-head">
+            <div class="section-heading">
+                <h2>Stickers by {{ artist.display_name }}</h2>
+                <p>Original stickers published on StickerNest.</p>
+            </div>
 
-        <div class="stat-card">
-            <span class="stat-number">{{ stickers|length }}</span>
-            <span class="stat-label">Stickers</span>
-        </div>
-
-        <div class="stat-card">
-            <span class="stat-number">{{ total_likes }}</span>
-            <span class="stat-label">Likes</span>
-        </div>
-
-        <div class="stat-card">
-            <span class="stat-number" data-followers-for="{{ artist.id }}">{{ followers_count }}</span>
-            <span class="stat-label">Followers</span>
-        </div>
-
-    </section>
-
-
-    <nav class="profile-tabs">
-
-        <a href="#created" class="profile-tab active">
-            Stickers
-        </a>
-
-    </nav>
-
-
-    <section class="profile-section" id="created">
-        <div class="section-heading">
-            <h2>Stickers by {{ artist.display_name }}</h2>
-            <p>Original stickers published on StickerNest.</p>
+            {% if stickers|length > 1 %}
+                <form method="GET" action="{{ url_for('artist_profile', artist_id=artist.id) }}#stickers" class="ap-sort">
+                    <label for="ap-sort-select" class="visually-hidden">Sort stickers</label>
+                    <select id="ap-sort-select" name="sort" onchange="this.form.submit()">
+                        {% for key, label in sort_options.items() %}
+                            <option value="{{ key }}" {{ 'selected' if key == sort }}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <noscript><button type="submit">Sort</button></noscript>
+                </form>
+            {% endif %}
         </div>
 
         {% if stickers %}
-            <div class="stickers-grid">
+            {# Same card as the home page (components/product_card.html), title only #}
+            <div class="stickers-grid featured-grid">
                 {% for sticker in stickers %}
-                    {% set liked = sticker.id in liked_ids %}
-                    {% set like_count = like_counts.get(sticker.id, 0) %}
-                    <div class="sticker-card">
-                        <div class="card-image-wrapper">
-                            <form
-                                method="POST"
-                                action="{{ url_for('toggle_wishlist', sticker_id=sticker.id) }}"
-                                class="wishlist-form"
-                            >
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button
-                                    type="submit"
-                                    class="wishlist-toggle-btn {{ 'liked' if liked }}"
-                                    aria-label="{{ 'Unlike' if liked else 'Like' }} {{ sticker.name }}"
-                                >
-                                    <i class="{{ 'fa-solid' if liked else 'fa-regular' }} fa-heart"></i>
-                                </button>
-                            </form>
-
-                            <div class="feature_product">
-                                <a href="{{ url_for('sticker_detail', sticker_id=sticker.id) }}">
-                                    <img
-                                        src="{{ url_for('static', filename='uploads/' + sticker.image) }}"
-                                        alt="{{ sticker.name }}"
-                                        class="product-img"
-                                    >
-                                </a>
+                    <article class="sticker-card product-card ap-title-card">
+                        <a href="{{ url_for('sticker_detail', sticker_id=sticker.id) }}" class="pc-media"
+                           tabindex="-1" aria-hidden="true">
+                            <img src="{{ url_for('static', filename='uploads/' + sticker.image) }}" alt=""
+                                 class="lazy-img" loading="lazy" decoding="async">
+                        </a>
+                        <div class="pc-body">
+                            <div class="pc-title-row">
+                                <h3 class="product-name">
+                                    <a href="{{ url_for('sticker_detail', sticker_id=sticker.id) }}">{{ sticker.name }}</a>
+                                </h3>
                             </div>
                         </div>
-
-                        <div class="card-meta">
-                            <h3 class="product-name">
-                                <a href="{{ url_for('sticker_detail', sticker_id=sticker.id) }}">{{ sticker.name }}</a>
-                            </h3>
-                            <div class="rating-block">
-                                <i class="fa-solid fa-heart"></i>
-                                <span class="rating-value">{{ like_count }}</span>
-                                <span class="review-count">{{ 'like' if like_count == 1 else 'likes' }}</span>
-                            </div>
-                            <span class="currency-price">{{ sticker.price|rupees }}</span>
-                        </div>
-                    </div>
+                    </article>
                 {% endfor %}
             </div>
         {% else %}
@@ -202,6 +177,117 @@
         {% endif %}
     </section>
 
+
+    {# ---------- About ---------- #}
+    <section class="profile-section ap-panel" id="about" role="tabpanel">
+        <div class="section-heading">
+            <h2>About {{ first_name }}</h2>
+        </div>
+        <div class="ap-about">
+            <p class="ap-about-bio">{{ artist.display_bio or artist.display_name + " hasn't written a bio yet." }}</p>
+            <dl class="ap-about-facts">
+                {% if artist.location %}
+                    <div><dt><i class="fa-solid fa-location-dot"></i> Based in</dt><dd>{{ artist.location }}</dd></div>
+                {% endif %}
+                <div><dt><i class="fa-regular fa-note-sticky"></i> Stickers</dt><dd>{{ stickers|length }}</dd></div>
+                <div><dt><i class="fa-regular fa-heart"></i> Likes</dt><dd>{{ total_likes }}</dd></div>
+                <div><dt><i class="fa-solid fa-user-group"></i> Followers</dt><dd data-followers-for="{{ artist.id }}">{{ followers_count }}</dd></div>
+            </dl>
+        </div>
+    </section>
+
+
+    {# ---------- Following ---------- #}
+    {% if artist.user_id %}
+        <section class="profile-section ap-panel" id="following" role="tabpanel">
+            <div class="section-heading">
+                <h2>{{ first_name }} follows</h2>
+            </div>
+            {% if following %}
+                <div class="ap-following">
+                    {% for followed in following %}
+                        <a href="{{ url_for('artist_profile', artist_id=followed.id) }}" class="ap-follow-card">
+                            {% if followed.profile_image %}
+                                <img src="{{ url_for('static', filename='uploads/' + followed.profile_image) }}" alt=""
+                                     class="ap-follow-avatar">
+                            {% else %}
+                                <span class="ap-follow-avatar ap-avatar-initial">{{ followed.display_name[0]|upper }}</span>
+                            {% endif %}
+                            <span class="ap-follow-who">
+                                <strong>{{ followed.display_name }}</strong>
+                                <span>{{ followed.live_sticker_count }} {{ 'sticker' if followed.live_sticker_count == 1 else 'stickers' }}</span>
+                            </span>
+                        </a>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="empty-profile">
+                    <div class="empty-icon">✦</div>
+                    <h3>Not following anyone yet</h3>
+                    <p>{{ artist.display_name }} isn't following any artists.</p>
+                </div>
+            {% endif %}
+        </section>
+    {% endif %}
+
 </div>
 
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Tabs: one panel at a time; the address keeps the tab (#about...).
+(function () {
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('.ap-tab'));
+    var keys = tabs.map(function (tab) { return tab.dataset.tab; });
+
+    function show(key) {
+        if (keys.indexOf(key) === -1) key = keys[0];
+        tabs.forEach(function (tab) {
+            var on = tab.dataset.tab === key;
+            tab.classList.toggle('active', on);
+            tab.setAttribute('aria-selected', on);
+        });
+        document.querySelectorAll('.ap-panel').forEach(function (panel) {
+            panel.hidden = panel.id !== key;
+        });
+    }
+
+    tabs.forEach(function (tab) {
+        tab.addEventListener('click', function (event) {
+            event.preventDefault();
+            history.replaceState(null, '', location.search + '#' + tab.dataset.tab);
+            show(tab.dataset.tab);
+        });
+    });
+    window.addEventListener('hashchange', function () { show(location.hash.slice(1)); });
+    show(location.hash.slice(1));
+})();
+
+// Share Profile: the device's share sheet, or copy the link
+(function () {
+    var button = document.querySelector('.ap-share');
+    var status = document.querySelector('.ap-share-status');
+    if (!button) return;
+
+    function say(text) {
+        status.textContent = text;
+        setTimeout(function () { status.textContent = ''; }, 2500);
+    }
+
+    button.addEventListener('click', function () {
+        var url = button.dataset.url;
+        if (navigator.share) {
+            navigator.share({ title: button.dataset.title, url: url }).catch(function () {});
+        } else if (navigator.clipboard) {
+            navigator.clipboard.writeText(url).then(
+                function () { say('Link copied!'); },
+                function () { window.prompt('Copy this link:', url); }
+            );
+        } else {
+            window.prompt('Copy this link:', url);
+        }
+    });
+})();
+</script>
 {% endblock %}
