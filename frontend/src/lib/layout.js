@@ -19,13 +19,24 @@ export function stickerBounds(sticker) {
   return { left: cx - bw / 2, top: cy - bh / 2, right: cx + bw / 2, bottom: cy + bh / 2 }
 }
 
+function contains(outer, inner) {
+  return (
+    inner.left >= outer.left &&
+    inner.top >= outer.top &&
+    inner.right <= outer.right &&
+    inner.bottom <= outer.bottom
+  )
+}
+
 // Stickers crossing the safe margin, and pairs closer than the spacing.
+// The spacing check is only for picture stickers: text can sit as close as
+// you like, and stickers placed wholly on top of another don't count.
 // Boxes are used for rotated stickers too, so a close rotated pair may be
 // reported even when the shapes themselves have room.
 export function layoutIssues(stickers, page) {
   const margin = SAFE_MARGIN_MM * MM
   const gap = STICKER_SPACING_MM * MM - 0.01
-  const boxes = stickers.map((sticker) => ({ id: sticker.id, ...stickerBounds(sticker) }))
+  const boxes = stickers.map((sticker) => ({ id: sticker.id, text: sticker.kind === 'text', ...stickerBounds(sticker) }))
 
   const outside = boxes.filter(
     (box) =>
@@ -40,6 +51,12 @@ export function layoutIssues(stickers, page) {
     for (let j = i + 1; j < boxes.length; j += 1) {
       const a = boxes[i]
       const b = boxes[j]
+      if (a.text || b.text) continue
+      // One sitting wholly on top of the other (a caption on a photo card),
+      // or both on the same sticker (two caption lines), is a deliberate
+      // overlay that prints as one piece, not a cutting gap.
+      if (contains(a, b) || contains(b, a)) continue
+      if (boxes.some((c) => c !== a && c !== b && contains(c, a) && contains(c, b))) continue
       const dx = Math.max(b.left - a.right, a.left - b.right)
       const dy = Math.max(b.top - a.bottom, a.top - b.bottom)
       if (dx < gap && dy < gap) {

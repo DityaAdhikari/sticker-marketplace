@@ -281,10 +281,11 @@ def edit_address(order, address, admin):
     return True
 
 
-def edit_items(order, quantities, admin, max_quantity):
+def edit_items(order, quantities, admin, max_quantity, prices=None):
     """quantities: {item_id: new quantity}; 0 removes the line. Stock was
     reserved when the COD order was placed, so the difference is moved
-    back to or taken from stock."""
+    back to or taken from stock. prices: {item_id: new unit price in paisa}
+    revises what a line costs (the customer pays the new total on delivery)."""
     if not can_edit_items(order):
         raise OrderError("Items can only be changed on an unpaid cash-on-delivery order that hasn't shipped.")
 
@@ -298,12 +299,23 @@ def edit_items(order, quantities, admin, max_quantity):
         if quantity != item.quantity:
             changes[item] = quantity
 
-    if not changes:
+    from currency import format_paisa
+    price_notes = []
+    for item_id, paisa in (prices or {}).items():
+        item = lines.get(item_id)
+        if item is None or paisa == item.unit_price_paisa:
+            continue
+        if paisa < 100:
+            raise OrderError(f"{item.sticker_name}: the price must be at least Rs. 1.")
+        price_notes.append(f"{item.sticker_name} price {format_paisa(item.unit_price_paisa)} → {format_paisa(paisa)}")
+        item.unit_price_paisa = paisa
+
+    if not changes and not price_notes:
         return False
     if all(changes.get(item, item.quantity) == 0 for item in order.items):
         raise OrderError("An order needs at least one item. Cancel the order instead.")
 
-    notes = []
+    notes = list(price_notes)
     for item, quantity in changes.items():
         delta = quantity - item.quantity
         if item.sticker_id:

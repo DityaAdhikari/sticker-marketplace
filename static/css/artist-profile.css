@@ -24,37 +24,20 @@
   background: var(--card);
 }
 
-/* Banner: soft terracotta with a few of the artist's stickers */
+/* Banner: the artist's cover or the default picture, filling the width.
+   Its height follows the width (about 4.4 : 1 on a wide screen, near the
+   picture's own 2.7 : 1 on a phone), so it never looks squashed or huge. */
 .ap-banner {
   position: relative;
-  height: 150px;
+  overflow: hidden;
+  height: clamp(150px, 23vw, 290px);
   background: linear-gradient(115deg, #F3DCC8 0%, #EBC9AE 50%, #E2B796 100%);
 }
-
-.ap-banner-stickers {
-  position: absolute;
-  top: 14px;
-  right: 24px;
-  bottom: 14px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.ap-banner-stickers img {
-  width: 104px;
-  height: 104px;
-  object-fit: contain;
-  filter: drop-shadow(0 4px 8px rgba(73, 51, 38, 0.2));
-}
-
-.ap-banner-stickers img:nth-child(odd) { transform: rotate(-5deg); }
-.ap-banner-stickers img:nth-child(even) { transform: rotate(4deg); }
 
 /* Avatar, info, stats, follow */
 .ap-head {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 16px 28px;
   padding: 0 30px 26px;
@@ -67,7 +50,7 @@
   align-self: start;
   width: 132px;
   height: 132px;
-  margin-top: -56px;
+  margin-top: -30px; /* overlaps the banner a little */
   border: 5px solid var(--card);
   border-radius: 50%;
   object-fit: cover;
@@ -126,45 +109,62 @@
   color: var(--accent);
 }
 
-.ap-stats {
-  display: flex;
-  gap: 10px;
-  padding-top: 16px;
-}
-
-.ap-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 96px;
-  padding: 12px 10px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface);
-}
-
-.ap-stat strong {
-  color: var(--text);
-  font-family: var(--font-heading);
-  font-size: 22px;
-  line-height: 1.2;
-}
-
-.ap-stat span {
-  color: var(--muted);
-  font-size: 13px;
-}
-
 .ap-actions {
+  position: relative;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
-  min-width: 150px;
   padding-top: 16px;
 }
 
 .ap-actions .follow-form {
   display: block;
+  margin: 0;
+}
+
+/* Followers: icon + count */
+.ap-followers {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  cursor: default;
+}
+
+.ap-followers i {
+  color: var(--accent-text);
+}
+
+.ap-followers strong {
+  color: var(--text);
+  font-size: 14px;
+}
+
+/* Round icon-only button (Share) */
+.ap-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent-text);
+  font-size: 14px;
+  cursor: pointer;
+  transition: border-color 0.2s, transform 0.2s;
+}
+
+.ap-icon-btn:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
 }
 
 /* Buttons; also restyles the shared .follow-btn on this page */
@@ -172,12 +172,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
-  min-height: 42px;
-  padding: 0 22px;
+  min-height: 34px;
+  padding: 0 16px;
   border-radius: 999px;
   font: inherit;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
@@ -211,13 +210,7 @@
   color: var(--sage-text);
 }
 
-/* ---------- Cover image ---------- */
-
-.ap-banner.has-cover {
-  height: 210px;
-  background-position: center;
-  background-size: cover;
-}
+/* ---------- Cover buttons (owner) ---------- */
 
 .ap-cover-tools {
   position: absolute;
@@ -261,69 +254,16 @@
 
 /* ---------- Share ---------- */
 
-.ap-share i {
-  margin-right: 8px;
-}
-
 .ap-share-status {
-  min-height: 1em;
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
   color: var(--sage-text);
-  font-size: 13px;
-  text-align: center;
-}
-
-.ap-share-status:empty {
-  display: none;
-}
-
-/* ---------- Tabs ---------- */
-
-.ap-tabs {
-  display: flex;
-  gap: 6px;
-  padding: 0 30px 18px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.ap-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 20px;
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 15px;
-  font-weight: 600;
-  text-decoration: none;
+  font-size: 12px;
   white-space: nowrap;
 }
 
-.ap-tab:hover {
-  background: var(--surface);
-  color: var(--text);
-}
-
-.ap-tab.active {
-  background: var(--text);
-  color: var(--surface);
-}
-
-.ap-tab-count {
-  min-width: 22px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--border);
-  color: var(--text);
-  font-size: 12px;
-  text-align: center;
-}
-
-.ap-tab.active .ap-tab-count {
-  background: var(--accent);
-}
-
-.ap-panel[hidden] {
+.ap-share-status:empty {
   display: none;
 }
 
@@ -364,151 +304,9 @@
   outline-offset: 2px;
 }
 
-/* ---------- About ---------- */
-
-.ap-about {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(220px, 1fr);
-  gap: 18px;
-}
-
-.ap-about-bio {
-  margin: 0;
-  padding: 22px 24px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--card);
-  color: var(--text);
-  font-size: 15px;
-  line-height: 1.65;
-  white-space: pre-line;
-}
-
-.ap-about-facts {
-  margin: 0;
-  padding: 8px 22px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--card);
-}
-
-.ap-about-facts div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-  font-size: 14px;
-}
-
-.ap-about-facts div:last-child {
-  border-bottom: 0;
-}
-
-.ap-about-facts dt {
-  color: var(--muted);
-}
-
-.ap-about-facts dt i {
-  width: 18px;
-  margin-right: 6px;
-  color: var(--accent);
-  text-align: center;
-}
-
-.ap-about-facts dd {
-  margin: 0;
-  color: var(--text);
-  font-weight: 600;
-}
-
-/* ---------- Following ---------- */
-
-.ap-following {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 14px;
-}
-
-.ap-follow-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--card);
-  color: var(--text);
-  text-decoration: none;
-  transition: border-color 0.2s, transform 0.2s;
-}
-
-.ap-follow-card:hover {
-  border-color: var(--accent);
-  transform: translateY(-2px);
-}
-
-.ap-follow-avatar {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  object-fit: cover;
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.ap-follow-who {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.ap-follow-who strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ap-follow-who span {
-  color: var(--muted);
-  font-size: 13px;
-}
-
 /* ---------- Smaller screens ---------- */
 
-@media (max-width: 1000px) {
-  .ap-head {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-
-  .ap-stats {
-    grid-column: 2;
-    grid-row: 2;
-    padding-top: 0;
-  }
-
-  .ap-actions {
-    grid-column: 3;
-    grid-row: 1 / 3;
-  }
-}
-
 @media (max-width: 700px) {
-  .ap-banner {
-    height: 120px;
-  }
-
-  .ap-banner-stickers img {
-    width: 78px;
-    height: 78px;
-  }
-
-  .ap-banner-stickers img:nth-child(n + 4) {
-    display: none;
-  }
 
   .ap-head {
     grid-template-columns: 1fr;
@@ -521,6 +319,7 @@
     align-self: center;
     width: 112px;
     height: 112px;
+    margin-top: -34px;
   }
 
   .ap-info {
@@ -531,41 +330,14 @@
     justify-content: center;
   }
 
-  .ap-stats,
   .ap-actions {
-    grid-column: auto;
-    grid-row: auto;
     padding-top: 0;
-  }
-
-  .ap-stats {
-    width: 100%;
     justify-content: center;
   }
 
-  .ap-stat {
-    flex: 1;
-    min-width: 0;
-    max-width: 130px;
-  }
-
-  .ap-actions {
-    width: 100%;
-    max-width: 300px;
+  .ap-share-status {
+    right: 50%;
+    transform: translateX(50%);
   }
 }
 
-@media (max-width: 700px) {
-  .ap-banner.has-cover {
-    height: 150px;
-  }
-
-  .ap-tabs {
-    justify-content: center;
-    padding: 0 12px 16px;
-  }
-
-  .ap-about {
-    grid-template-columns: 1fr;
-  }
-}

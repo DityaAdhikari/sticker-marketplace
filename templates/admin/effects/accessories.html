@@ -1,0 +1,224 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Accessory Library | StickerNest Admin{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/effects-admin.css') }}">{% endblock %}
+
+{% block page_title %}Accessory Library{% endblock %}
+{% block page_subtitle %}Transparent accessories customers can wear in the Effects Studio photo booth.{% endblock %}
+
+{% block page_actions %}
+    <details class="fx-cat-menu" id="categories">
+        <summary class="btn btn-outline">
+            <i class="fa-solid fa-tags"></i> Categories
+            <span class="fx-count">{{ categories|length }}</span>
+            <i class="fa-solid fa-chevron-down fx-cat-caret" aria-hidden="true"></i>
+        </summary>
+        <div class="fx-cat-panel" role="dialog" aria-label="Manage categories">
+            {% if categories %}
+                <ul class="fx-category-list">
+                    {% for category in categories %}
+                        <li>
+                            <details class="fx-category" name="fx-category">
+                                <summary>
+                                    <span>{{ category.name }}</span>
+                                    <span class="fx-count">{{ counts.get(category.id, 0) }}</span>
+                                    <i class="fa-solid fa-pen" aria-hidden="true"></i>
+                                    <span class="visually-hidden">Edit</span>
+                                </summary>
+                                <div class="fx-cat-edit">
+                                    <form method="POST" action="{{ url_for('effects_admin.category_edit', category_id=category.id) }}" class="fx-inline-form">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <label class="visually-hidden" for="cat-{{ category.id }}">Rename {{ category.name }}</label>
+                                        <input type="text" id="cat-{{ category.id }}" name="name" maxlength="50" required value="{{ category.name }}">
+                                        <button type="submit" class="fx-cat-btn fx-cat-btn--save" title="Save name" aria-label="Save name"><i class="fa-solid fa-check"></i></button>
+                                    </form>
+                                    <form method="POST" action="{{ url_for('effects_admin.category_delete', category_id=category.id) }}"
+                                          data-confirm="Delete the category &quot;{{ category.name }}&quot;? Its accessories stay, uncategorised." onsubmit="return confirm(this.dataset.confirm);">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="fx-cat-btn fx-cat-btn--delete" title="Delete category" aria-label="Delete {{ category.name }}"><i class="fa-regular fa-trash-can"></i></button>
+                                    </form>
+                                </div>
+                            </details>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p class="field-hint">No categories yet. Add some to group accessories, e.g. Ears, Glasses, Crowns.</p>
+            {% endif %}
+
+            <form method="POST" action="{{ url_for('effects_admin.category_new') }}" class="stack-form fx-category-new">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="field">
+                    <label for="cat-new">New category</label>
+                    <input type="text" id="cat-new" name="name" maxlength="50" required placeholder="e.g. Ears">
+                </div>
+                <button type="submit" class="btn btn-outline btn-block"><i class="fa-solid fa-plus"></i> Add category</button>
+            </form>
+        </div>
+    </details>
+    <a href="{{ url_for('booth.booth_app') }}" class="btn btn-outline" target="_blank" rel="noopener">
+        <i class="fa-solid fa-arrow-up-right-from-square"></i> Open Effects Studio
+    </a>
+    <a href="{{ url_for('effects_admin.accessory_new') }}" class="btn btn-primary">
+        <i class="fa-solid fa-plus"></i> Add New Accessory
+    </a>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(() => {
+    const menu = document.getElementById("categories");
+    if (!menu) return;
+    const panel = menu.querySelector(".fx-cat-panel");
+    const bounds = menu.closest(".page-header") || document.body;
+
+    // Open the panel towards the side with room: right-aligned under the
+    // button normally, left-aligned when the button sits near the left edge
+    // (e.g. when the header buttons wrap onto their own row).
+    function place() {
+        if (!menu.open) return;
+        const button = menu.getBoundingClientRect();
+        const left = bounds.getBoundingClientRect().left;
+        menu.classList.toggle("is-left", button.right - panel.offsetWidth < left);
+    }
+    menu.addEventListener("toggle", place);
+    window.addEventListener("resize", place);
+
+    if (location.hash === "#categories") menu.open = true;
+    // Close when clicking outside it or pressing Escape.
+    document.addEventListener("click", (event) => {
+        if (menu.open && !menu.contains(event.target)) menu.open = false;
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && menu.open) {
+            menu.open = false;
+            menu.querySelector("summary").focus();
+        }
+    });
+})();
+</script>
+{% endblock %}
+
+{% block content %}
+
+<div class="fx-stack">
+        <section class="card fx-card">
+            <div class="fx-card-head">
+                <h2>Overview</h2>
+                <span class="fx-pill fx-pill--active">Active: {{ stats.active }}</span>
+            </div>
+            <div class="fx-stats">
+                <div><strong>{{ stats.total }}</strong><span>Total accessories</span></div>
+                <div><strong>{{ stats.categories }}</strong><span>Categories</span></div>
+                <div><strong>{{ stats.inactive }}</strong><span>Inactive</span></div>
+            </div>
+        </section>
+
+        <section class="card card-flush">
+            <div class="fx-card-head fx-card-head--pad">
+                <h2>All Accessories</h2>
+                {% if stats.total %}
+                    <span class="tag">{{ accessories|length }} {{ 'shown' if filtered else 'total' }}</span>
+                {% else %}
+                    <span class="tag">Empty library</span>
+                {% endif %}
+            </div>
+
+            {% if stats.total %}
+                <form method="GET" action="{{ url_for('effects_admin.accessories') }}" class="filter-bar fx-filter-bar">
+                    <label class="search-field">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        <input type="search" name="q" value="{{ filters.q }}" placeholder="Search accessories" aria-label="Search accessories">
+                    </label>
+                    <select name="category" aria-label="Category" onchange="this.form.submit()">
+                        <option value="">All categories</option>
+                        {% for category in categories %}
+                            <option value="{{ category.id }}" {{ 'selected' if filters.category == category.id|string }}>{{ category.name }}</option>
+                        {% endfor %}
+                        <option value="none" {{ 'selected' if filters.category == 'none' }}>Uncategorised</option>
+                    </select>
+                    <select name="status" aria-label="Status" onchange="this.form.submit()">
+                        <option value="">Any status</option>
+                        <option value="active" {{ 'selected' if filters.status == 'active' }}>Active</option>
+                        <option value="inactive" {{ 'selected' if filters.status == 'inactive' }}>Inactive</option>
+                    </select>
+                    {% if filtered %}
+                        <a href="{{ url_for('effects_admin.accessories') }}" class="clear-filter">Clear</a>
+                    {% endif %}
+                </form>
+            {% endif %}
+
+            {% if accessories %}
+                <div class="user-table-wrapper">
+                    <table class="user-table">
+                        <thead>
+                            <tr>
+                                <th>Accessory</th>
+                                <th>Category</th>
+                                <th>Anchor</th>
+                                <th>Status</th>
+                                <th>Last updated</th>
+                                <th><span class="visually-hidden">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for accessory in accessories %}
+                                <tr>
+                                    <td>
+                                        <div class="table-identity">
+                                            <span class="fx-thumb"><img src="{{ upload_url(accessory.image) }}" alt="" loading="lazy"></span>
+                                            <a href="{{ url_for('effects_admin.accessory_edit', accessory_id=accessory.id) }}" class="table-primary">{{ accessory.name }}</a>
+                                        </div>
+                                    </td>
+                                    <td>{{ accessory.category.name if accessory.category else '—' }}</td>
+                                    <td>{{ anchor_labels.get(accessory.anchor, accessory.anchor) }}</td>
+                                    <td>
+                                        <form method="POST" action="{{ url_for('effects_admin.accessory_toggle', accessory_id=accessory.id) }}">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <button type="submit" class="fx-pill {{ 'fx-pill--active' if accessory.active else 'fx-pill--muted' }} fx-pill-btn"
+                                                    title="{{ 'Click to hide from' if accessory.active else 'Click to show in' }} the Effects Studio">
+                                                {{ 'Active' if accessory.active else 'Inactive' }}
+                                            </button>
+                                        </form>
+                                    </td>
+                                    <td>
+                                        {{ accessory.updated_at|timeago }}
+                                        {% if accessory.editor %}<small class="table-muted">by {{ accessory.editor.name }}</small>{% endif %}
+                                    </td>
+                                    <td class="row-actions">
+                                        <div class="fx-actions">
+                                            <a href="{{ url_for('effects_admin.accessory_edit', accessory_id=accessory.id) }}" class="btn btn-outline btn-sm">Edit</a>
+                                            <form method="POST" action="{{ url_for('effects_admin.accessory_delete', accessory_id=accessory.id) }}"
+                                                  data-confirm="Delete &quot;{{ accessory.name }}&quot;? It disappears from the Effects Studio." onsubmit="return confirm(this.dataset.confirm);">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                <button type="submit" class="icon-btn danger-link" aria-label="Delete {{ accessory.name }}" title="Delete">
+                                                    <i class="fa-regular fa-trash-can"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% elif stats.total %}
+                <div class="fx-empty">
+                    <p>No accessories match these filters.</p>
+                    <a href="{{ url_for('effects_admin.accessories') }}" class="btn btn-outline btn-sm">Show all</a>
+                </div>
+            {% else %}
+                <div class="fx-empty">
+                    <span class="fx-empty-icon"><i class="fa-regular fa-image"></i><i class="fa-solid fa-plus"></i></span>
+                    <strong>No accessories uploaded</strong>
+                    <p>Upload your first transparent accessory to get started.</p>
+                    <a href="{{ url_for('effects_admin.accessory_new') }}" class="btn btn-outline btn-block fx-empty-btn">
+                        <i class="fa-solid fa-plus"></i> Add New Accessory
+                    </a>
+                </div>
+            {% endif %}
+        </section>
+</div>
+
+{% endblock %}

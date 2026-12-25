@@ -62,6 +62,11 @@ export function saveDesign({ id, title, data, thumbnail }) {
   }).then((result) => result.design)
 }
 
+// A sheet as it was ordered (for printing); staff and the customer only
+export function getOrderSheet(itemId) {
+  return request(`/api/studio/order-sheets/${itemId}`).then((data) => data.sheet)
+}
+
 export function deleteDesign(id) {
   return request(`/api/studio/designs/${id}`, { method: 'DELETE' })
 }

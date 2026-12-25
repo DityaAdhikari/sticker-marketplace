@@ -23,7 +23,8 @@ from flask import (
     url_for,
 )
 
-from models import db, User, Design, StudioFolder, StudioImage
+from models import db, User, Design, StudioFolder, StudioImage, OrderItem, OrderSheet
+import staff
 
 
 studio_api = Blueprint("studio_api", __name__)
@@ -297,6 +298,30 @@ def update_design(design_id):
     return jsonify(design=design_summary(design))
 
 
+@studio_api.route("/api/studio/order-sheets/<int:item_id>")
+def get_order_sheet(item_id):
+    """The sheet as it was ordered, for printing. Staff who handle orders,
+    and the customer who ordered it, can open it (read only)."""
+    user = current_user()
+    if not user:
+        return api_error("Please log in.", 401)
+
+    sheet = db.session.get(OrderSheet, item_id)
+    item = db.session.get(OrderItem, item_id)
+    if not sheet or not item:
+        return api_error("Order sheet not found.", 404)
+    if not (staff.can(user, "orders") or item.order.user_id == user.id):
+        return api_error("Order sheet not found.", 404)
+
+    return jsonify(sheet={
+        "order_id": item.order_id,
+        "title": item.sticker_name,
+        "paper_size": sheet.paper_size,
+        "quantity": item.quantity,
+        "data": json.loads(sheet.data),
+    })
+
+
 @studio_api.route("/api/studio/designs/<int:design_id>", methods=["DELETE"])
 def delete_design(design_id):
     design = get_own_design(design_id)
@@ -439,8 +464,11 @@ def delete_library_images():
     images = own_images(user, data.get("ids"))
     deleted = []
     for image in images:
-        # Keep the file if a saved sheet still uses it, so the sheet still opens
-        in_use = Design.query.filter(Design.data.contains(image.path)).first()
+        # Keep the file if a saved or ordered sheet still uses it, so it still opens
+        in_use = (
+            Design.query.filter(Design.data.contains(image.path)).first()
+            or OrderSheet.query.filter(OrderSheet.data.contains(image.path)).first()
+        )
         if not in_use:
             remove_upload(image.path)
         deleted.append(image.id)

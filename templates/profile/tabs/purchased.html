@@ -1,0 +1,30 @@
+{# Profile > Purchased, loaded when the tab is first opened (profile_tab). #}
+{% if purchases %}
+    <div class="stickers-grid">
+        {% for purchase in purchases %}
+            <div class="sticker-card">
+                <div class="card-image-wrapper">
+                    <div class="feature_product">
+                        <a href="{{ url_for('sticker_detail', sticker_id=purchase.sticker.id) }}">
+                            <img src="{{ url_for('static', filename='uploads/' + purchase.sticker.image) }}"
+                                 alt="{{ purchase.sticker.name }}" class="product-img" loading="lazy" decoding="async">
+                        </a>
+                    </div>
+                </div>
+                <div class="card-meta">
+                    <h3 class="product-name">
+                        <a href="{{ url_for('sticker_detail', sticker_id=purchase.sticker.id) }}">{{ purchase.sticker.name }}</a>
+                    </h3>
+                    <span class="currency-price">{{ purchase.sticker.price|rupees }}</span>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+{% else %}
+    <div class="empty-profile">
+        <div class="empty-icon">🛍️</div>
+        <h3>No purchases yet</h3>
+        <p>Stickers you buy will appear here.</p>
+        <a href="{{ url_for('shop') }}">Explore Stickers</a>
+    </div>
+{% endif %}

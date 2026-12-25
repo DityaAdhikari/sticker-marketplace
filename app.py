@@ -11,7 +11,9 @@ import re
 
 from flask_wtf.csrf import CSRFProtect, CSRFError
 from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, make_response, abort
-from models import db, User, Sticker, Artist, Category, Wishlist ,Purchase, StickerPhoto, StickerSpec, Follow, NotificationPreference, PrivacyPreference, StickerReview, CartItem, Order, OrderItem, StickerListing, ArtistAccount, SaleSplit, ProductReview, UserAccount, LoginEvent, AccountEvent, AdminNote, SecurityEvent, AuthToken, StaffRole, Design, ProfileCover
+from models import db, User, Sticker, Artist, Category, Wishlist ,Purchase, StickerPhoto, StickerSpec, Follow, NotificationPreference, PrivacyPreference, StickerReview, CartItem, Order, OrderItem, StickerListing, ArtistAccount, SaleSplit, ProductReview, UserAccount, LoginEvent, AccountEvent, AdminNote, SecurityEvent, AuthToken, StaffRole, Design, ProfileCover, SheetPrice, OrderSheet, CoverFraming, COVER_ZOOM_RANGE, cover_view
+from booth import booth
+from effects_admin import effects_admin
 from studio_api import studio_api, studio_asset_exists, claim_studio_asset, save_upload, remove_upload, image_extension
 
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -120,14 +122,20 @@ class _QuietAssetLog(logging.Filter):
 logging.getLogger("werkzeug").addFilter(_QuietAssetLog())
 
 db.init_app(app)
+# Templates draw cover banners with it (components/cover.html)
+app.jinja_env.globals["cover_view"] = cover_view
 app.register_blueprint(studio_api)
 # The studio API has its own protection: a custom header cross-site forms can't send
 csrf.exempt(studio_api)
 app.register_blueprint(payments)
+app.register_blueprint(booth)
+app.register_blueprint(effects_admin)
 
 with app.app_context():
 
     db.create_all()
+    # Default print prices for Studio sheets (A4 / A5 / A6) on first run
+    payment_ops.ensure_sheet_prices()
 
 
 # Warn loudly at startup if live payments are half configured
@@ -728,18 +736,6 @@ def artist_profile(artist_id):
     elif sort == "price_high":
         stickers.sort(key=lambda s: s.price, reverse=True)
 
-    # Artists this artist follows, for the Following tab
-    following = []
-    if artist.user_id:
-        following = [
-            followed for followed in (
-                Artist.query.join(Follow, Follow.artist_id == Artist.id)
-                .filter(Follow.user_id == artist.user_id)
-                .order_by(Follow.created_at.desc())
-                .all()
-            )
-            if not followed.is_suspended
-        ]
 
     liked_ids = set()
     if "user_id" in session:
@@ -753,14 +749,12 @@ def artist_profile(artist_id):
         artist=artist,
         stickers=stickers,
         like_counts=like_counts,
-        total_likes=sum(like_counts.values()),
         liked_ids=liked_ids,
         is_owner=artist.user_id is not None and artist.user_id == session.get("user_id"),
         followers_count=Follow.query.filter_by(artist_id=artist.id).count(),
         is_following=artist.id in followed_artist_ids(),
         sort=sort,
         sort_options=ARTIST_STICKER_SORTS,
-        following=following,
     )
 
 
@@ -797,6 +791,9 @@ def upload_profile_cover():
         cover.image = image
     else:
         db.session.add(ProfileCover(user_id=user.id, image=image))
+    # A new picture starts centred; the old framing was for the old one.
+    if user.cover_framing:
+        db.session.delete(user.cover_framing)
     db.session.commit()
 
     flash("Cover image updated.")
@@ -813,8 +810,50 @@ def remove_profile_cover():
     if cover:
         remove_upload(cover.image)
         db.session.delete(cover)
+        # Back to the default picture, at its own framing
+        if user.cover_framing:
+            db.session.delete(user.cover_framing)
         db.session.commit()
         flash("Cover image removed.")
+    return back_to_own_page(user)
+
+
+def _clamped(value, low, high, default):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    if number != number:  # NaN
+        return default
+    return min(high, max(low, number))
+
+
+@app.route("/profile/cover/framing", methods=["POST"])
+def save_cover_framing():
+    """Reposition / zoom the cover (own picture or the default): the point
+    that stays in view, x and y in %, and the zoom."""
+    if "user_id" not in session:
+        if request.headers.get("X-Requested-With") == "fetch":
+            return jsonify(error="Please log in.", login_url=url_for("login")), 401
+        return redirect(url_for("login"))
+    user = User.query.get_or_404(session["user_id"])
+
+    if request.form.get("reset"):
+        if user.cover_framing:
+            db.session.delete(user.cover_framing)
+    else:
+        current = cover_view(user)
+        framing = user.cover_framing or CoverFraming(user_id=user.id)
+        framing.pos_x = round(_clamped(request.form.get("x"), 0, 100, current["x"]), 2)
+        framing.pos_y = round(_clamped(request.form.get("y"), 0, 100, current["y"]), 2)
+        framing.zoom = round(_clamped(request.form.get("zoom"), *COVER_ZOOM_RANGE, current["zoom"]), 3)
+        db.session.add(framing)
+    db.session.commit()
+
+    view = cover_view(user)
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify(x=view["x"], y=view["y"], zoom=view["zoom"])
+    flash("Cover position saved.")
     return back_to_own_page(user)
 
 
@@ -1111,50 +1150,72 @@ def profile():
         return redirect(url_for("login"))
 
     user = User.query.get_or_404(session["user_id"])
-
-    # Newest saves first; counts are total likes from every user
-    wishlist_items = (
-        Wishlist.query.join(Sticker)
-        .filter(Wishlist.user_id == user.id, sticker_is_live())
-        .order_by(Wishlist.id.desc())
-        .all()
-    )
-    wishlist_like_counts = like_counts_for([item.sticker for item in wishlist_items])
-
     artist = Artist.query.filter_by(user_id=user.id).first()
 
-    created_stickers = []
-    if artist:
-        created_stickers = Sticker.query.filter(
-            Sticker.artist_id == artist.id, sticker_is_live()
-        ).all()
-
-    purchases = Purchase.query.filter_by(
-       user_id=user.id,
-       status="completed"
-       ).all()
-
-    # Artists this user follows, most recently followed first
-    following = [
-        follow.artist
-        for follow in Follow.query.filter_by(user_id=user.id).order_by(Follow.id.desc())
-    ]
-
+    # Only My Collection comes with the page; the other tabs are fetched
+    # when first opened (profile_tab). Their counts show on the tabs now.
     return render_template(
-    "profile/profile.html",
-    user=user,
-    wishlist_items=wishlist_items,
-    wishlist_like_counts=wishlist_like_counts,
-    created_stickers=created_stickers,
-    purchases=purchases,
-    following=following,
-    following_count=len(following),
-    wishlist_count=len(wishlist_items),
-    purchased_count=len(purchases),
-    created_count=len(created_stickers),
-    # Sheets saved from the Studio ("Save to account"), newest first
-    designs=Design.query.filter_by(user_id=user.id).order_by(Design.updated_at.desc()).all()
-)
+        "profile/profile.html",
+        user=user,
+        wishlist_count=Wishlist.query.join(Sticker)
+        .filter(Wishlist.user_id == user.id, sticker_is_live())
+        .count(),
+        purchased_count=Purchase.query.filter_by(user_id=user.id, status="completed").count(),
+        created_count=Sticker.query.filter(Sticker.artist_id == artist.id, sticker_is_live()).count()
+        if artist
+        else 0,
+        following_count=Follow.query.filter_by(user_id=user.id).count(),
+        # Sheets saved from the Studio ("Save to account"), newest first
+        designs=Design.query.filter_by(user_id=user.id).order_by(Design.updated_at.desc()).all(),
+        # Print price per paper size, for the order button on each sheet
+        sheet_prices={row.size: row.price_paisa for row in SheetPrice.query.all()},
+    )
+
+
+@app.route("/profile/tab/<name>")
+def profile_tab(name):
+    """One profile tab's contents (Wishlist, Purchased, Created, Following),
+    fetched by the profile page the first time the tab is opened."""
+    if "user_id" not in session:
+        return "", 401
+    user = User.query.get_or_404(session["user_id"])
+
+    if name == "wishlist":
+        # Newest saves first; counts are total likes from every user
+        wishlist_items = (
+            Wishlist.query.join(Sticker)
+            .filter(Wishlist.user_id == user.id, sticker_is_live())
+            .order_by(Wishlist.id.desc())
+            .all()
+        )
+        html = render_template(
+            "profile/tabs/wishlist.html",
+            wishlist_items=wishlist_items,
+            wishlist_like_counts=like_counts_for([item.sticker for item in wishlist_items]),
+        )
+    elif name == "purchased":
+        purchases = Purchase.query.filter_by(user_id=user.id, status="completed").all()
+        html = render_template("profile/tabs/purchased.html", purchases=purchases)
+    elif name == "created" and user.role == "artist":
+        artist = Artist.query.filter_by(user_id=user.id).first()
+        created_stickers = (
+            Sticker.query.filter(Sticker.artist_id == artist.id, sticker_is_live()).all() if artist else []
+        )
+        html = render_template("profile/tabs/created.html", created_stickers=created_stickers)
+    elif name == "following":
+        # Artists this user follows, most recently followed first
+        following = [
+            follow.artist
+            for follow in Follow.query.filter_by(user_id=user.id).order_by(Follow.id.desc())
+        ]
+        html = render_template("profile/tabs/following.html", following=following)
+    else:
+        abort(404)
+
+    response = make_response(html)
+    # Personal data: never kept by shared caches or the back/forward cache
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.route("/profile/designs/<int:design_id>/delete", methods=["POST"])

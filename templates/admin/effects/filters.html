@@ -1,0 +1,43 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Filters | StickerNest Admin{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/effects-admin.css') }}">{% endblock %}
+
+{% block page_title %}Filters{% endblock %}
+{% block page_subtitle %}Choose which colour filters customers see in the Effects Studio.{% endblock %}
+
+{% block content %}
+
+<form method="POST" action="{{ url_for('effects_admin.filters') }}" class="card fx-card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="fx-card-head">
+        <h2>Filter presets</h2>
+        <span class="fx-pill fx-pill--active">Shown: {{ shown }} of {{ presets|length }}</span>
+    </div>
+
+    <div class="fx-preset-grid">
+        {% for key, label, css in presets %}
+            {% set locked = key == always_on %}
+            <label class="fx-preset">
+                <span class="fx-preset-art fx-sample" style="filter: {{ css }}"></span>
+                <span class="fx-preset-foot">
+                    <span>
+                        <strong>{{ label }}</strong>
+                        <small>{{ 'Always shown' if locked else ('Shown' if key in enabled else 'Hidden') }}</small>
+                    </span>
+                    <input type="checkbox" name="enabled" value="{{ key }}" class="switch"
+                           {{ 'checked' if key in enabled }} {{ 'disabled' if locked }} aria-label="Show {{ label }}">
+                </span>
+            </label>
+        {% endfor %}
+    </div>
+
+    <div class="items-edit-bar">
+        <span class="field-hint">Original is always shown so there's a no-filter choice. Customers' Adjust sliders stay available.</span>
+        <button type="submit" class="btn btn-primary">Save filters</button>
+    </div>
+</form>
+
+{% endblock %}

@@ -1,0 +1,34 @@
+{# Profile > Following, loaded when the tab is first opened (profile_tab). #}
+<div class="following-grid" {{ 'hidden' if not following }}>
+    {% for artist in following %}
+        <div class="following-card">
+            <a href="{{ url_for('artist_profile', artist_id=artist.id) }}" class="following-link">
+                {% if artist.profile_image %}
+                    <img src="{{ url_for('static', filename='uploads/' + artist.profile_image) }}" alt=""
+                         class="following-avatar account-avatar" data-initial="{{ artist.display_name[0]|upper }}">
+                {% else %}
+                    <span class="following-avatar account-avatar">{{ artist.display_name[0]|upper }}</span>
+                {% endif %}
+                <span class="following-who">
+                    <strong>{{ artist.display_name }}</strong>
+                    <span>{{ artist.handle or '' }}{{ ' · ' if artist.handle }}{{ artist.live_sticker_count }} {{ 'sticker' if artist.live_sticker_count == 1 else 'stickers' }}</span>
+                </span>
+            </a>
+            <form method="POST" action="{{ url_for('toggle_follow', artist_id=artist.id) }}"
+                  class="follow-form" data-artist-id="{{ artist.id }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="follow-btn follow-btn-sm following"
+                        data-name="{{ artist.display_name }}" aria-pressed="true"
+                        aria-label="Unfollow {{ artist.display_name }}">
+                    Following
+                </button>
+            </form>
+        </div>
+    {% endfor %}
+</div>
+<div class="empty-profile following-empty" {{ 'hidden' if following }}>
+    <div class="empty-icon">✦</div>
+    <h3>Not following anyone yet</h3>
+    <p>Tap Follow on an artist to keep up with their work.</p>
+    <a href="{{ url_for('home') }}">Discover artists</a>
+</div>

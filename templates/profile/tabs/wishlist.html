@@ -1,0 +1,14 @@
+{# Profile > Wishlist, loaded when the tab is first opened (profile_tab). #}
+{% from "components/product_card.html" import product_card %}
+<div class="stickers-grid wishlist-grid" {{ 'hidden' if not wishlist_items }}>
+    {% for item in wishlist_items %}
+        {{ product_card(item.sticker, wishlist_like_counts.get(item.sticker.id, 0), True) }}
+    {% endfor %}
+</div>
+{# Shown by main.js when the last sticker is unliked here #}
+<div class="empty-profile wishlist-empty" {{ 'hidden' if wishlist_items }}>
+    <div class="empty-icon">✦</div>
+    <h3>No saved stickers yet</h3>
+    <p>Tap the heart on stickers you love.</p>
+    <a href="{{ url_for('shop') }}">Explore Stickers</a>
+</div>

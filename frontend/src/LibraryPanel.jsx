@@ -13,8 +13,9 @@ import {
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 const MAX_BYTES = 5 * 1024 * 1024
 
-// The user's saved images, sorted into folders. Several images can be ticked
-// and added to the sheet in one go. `user` is null when logged out.
+// The user's saved images, sorted into folders, docked beside the tool rail.
+// Several images can be ticked and added to the sheet in one go.
+// `user` is null when logged out.
 export default function LibraryPanel({ user, apiOffline, busy, onAddToSheet, onClose }) {
   const [folders, setFolders] = useState([])
   const [images, setImages] = useState([])
@@ -37,14 +38,14 @@ export default function LibraryPanel({ user, apiOffline, busy, onAddToSheet, onC
       .finally(() => setLoading(false))
   }, [user])
 
-  // Escape closes the panel; focus starts inside it
+  // Escape inside the panel closes it
   useEffect(() => {
-    panelRef.current?.focus()
+    const panel = panelRef.current
     function onKey(event) {
       if (event.key === 'Escape') onClose()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    panel?.addEventListener('keydown', onKey)
+    return () => panel?.removeEventListener('keydown', onKey)
   }, [onClose])
 
   const counts = useMemo(() => {
@@ -196,8 +197,7 @@ export default function LibraryPanel({ user, apiOffline, busy, onAddToSheet, onC
   }
 
   return (
-    <div className="library-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="library-panel" role="dialog" aria-label="My library" tabIndex={-1} ref={panelRef}>
+      <section id="library-panel" className="library-panel" aria-label="My library" tabIndex={-1} ref={panelRef}>
         <header className="library-head">
           <h2>
             <i className="fa-regular fa-folder-open" aria-hidden="true"></i> My Library
@@ -360,6 +360,5 @@ export default function LibraryPanel({ user, apiOffline, busy, onAddToSheet, onC
           </>
         )}
       </section>
-    </div>
   )
 }

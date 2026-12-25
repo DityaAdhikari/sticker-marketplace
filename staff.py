@@ -17,6 +17,7 @@ SECTIONS = (
     ("artists", "Artists"),
     ("users", "Users"),
     ("orders", "Orders"),
+    ("effects", "Effects Studio"),
     ("security", "Login & security"),
     ("staff", "Staff"),
 )
@@ -24,11 +25,12 @@ SECTIONS = (
 # role: (label, what it's for, sections)
 ROLES = {
     "admin": ("Administrator", "Everything except managing staff",
-              {"overview", "products", "artists", "users", "orders", "security"}),
+              {"overview", "products", "artists", "users", "orders", "effects", "security"}),
     "orders": ("Order manager", "Ships orders, records cash, handles cancellations and refunds",
                {"overview", "orders"}),
-    "catalog": ("Catalog manager", "Reviews and edits products, handles artists and their applications",
-                {"products", "artists"}),
+    "catalog": ("Catalog manager", "Reviews and edits products, handles artists and their applications, "
+                "manages Effects Studio accessories",
+                {"products", "artists", "effects"}),
     "support": ("Customer support", "Helps customers with their accounts and orders",
                 {"users", "orders"}),
 }
@@ -48,6 +50,7 @@ PATH_SECTIONS = (
     ("/admin/applications", "artists"),
     ("/admin/users", "users"),
     ("/admin/orders", "orders"),
+    ("/admin/effects", "effects"),
     ("/admin/security", "security"),
     ("/admin/staff", "staff"),
     ("/admin/search", None),  # every staff member; results are filtered by section
@@ -60,6 +63,7 @@ LANDING = {
     "artists": "admin_artists",
     "users": "admin_users",
     "orders": "payments.admin_orders",
+    "effects": "effects_admin.accessories",
     "security": "admin_security",
     "staff": "admin_staff",
 }

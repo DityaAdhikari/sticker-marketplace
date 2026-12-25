@@ -6,22 +6,6 @@ const CREAM = '#FFFBF6'
 const TERRACOTTA = '#C98F70'
 const BLUSH = '#E8B4A0'
 
-// Three little dashes, like a "pop" mark beside a drawing
-export function Pop({ className = '', flip = false }) {
-  return (
-    <svg
-      className={`pop-mark ${className}`}
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      style={flip ? { transform: 'scaleX(-1)' } : undefined}
-    >
-      <path d="M4 4l5 5M3 13h7M5 21l5-4" stroke={TERRACOTTA} strokeWidth="2.2" strokeLinecap="round" fill="none" />
-    </svg>
-  )
-}
-
 // Four-point sparkle
 export function Sparkle({ size = 22, filled = false, className = '' }) {
   return (
@@ -69,28 +53,6 @@ export function StickerPair() {
         <ellipse cx="134" cy="72" rx="3" ry="1.8" fill={BLUSH} />
         <ellipse cx="160" cy="72" rx="3" ry="1.8" fill={BLUSH} />
       </g>
-    </svg>
-  )
-}
-
-// Sleepy cat that peeks over the bottom-left of the canvas
-export function SleepyCat() {
-  return (
-    <svg className="sleepy-cat" width="118" height="92" viewBox="0 0 118 92" aria-hidden="true">
-      <path d="M78 10c0-5 6-7 8-2 2-5 8-3 8 2 0 5-8 9-8 9s-8-4-8-9z" fill={TERRACOTTA} />
-      <path d="M95 26c0-3 4-4 5-1 1-3 5-2 5 1 0 3-5 6-5 6s-5-3-5-6z" fill={TERRACOTTA} opacity="0.75" />
-      <g stroke={INK} strokeWidth="2.4" strokeLinejoin="round">
-        <path d="M14 82c-2-22 10-38 34-40l6-14 9 13c14 2 22 10 24 20l9-6v16c4 4 5 8 4 11z" fill={CREAM} />
-        <path d="M54 28l9 13c-5-1-10-1-15 1z" fill={TERRACOTTA} />
-        <path d="M24 46c-2-10 1-17 1-17l11 12" fill={TERRACOTTA} />
-        <path d="M14 82h86" fill="none" />
-        <path d="M26 82c0-4 3-7 8-7s8 3 8 7M60 82c0-4 3-7 8-7s8 3 8 7" fill={CREAM} />
-      </g>
-      <path d="M58 46c10-1 22 4 26 14-8-4-16-2-22-6z" fill={TERRACOTTA} opacity="0.9" />
-      <path d="M42 60q4 3 8 0M66 60q4 3 8 0" stroke={INK} strokeWidth="2" fill="none" strokeLinecap="round" />
-      <path d="M56 65q2 2 4 0" stroke={INK} strokeWidth="1.6" fill="none" strokeLinecap="round" />
-      <ellipse cx="38" cy="67" rx="4" ry="2.4" fill={BLUSH} />
-      <ellipse cx="78" cy="67" rx="4" ry="2.4" fill={BLUSH} />
     </svg>
   )
 }

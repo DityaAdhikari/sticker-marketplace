@@ -1,0 +1,292 @@
+{% extends "admin/base.html" %}
+
+{% set editing = accessory.id is not none %}
+
+{% block title %}{{ 'Edit' if editing else 'Add' }} accessory | StickerNest Admin{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/effects-admin.css') }}">{% endblock %}
+
+{% block breadcrumbs %}<a href="{{ url_for('effects_admin.accessories') }}">Accessory Library</a><span>{{ accessory.name if editing else 'Add accessory' }}</span>{% endblock %}
+
+{% block page_title %}{{ 'Edit accessory' if editing else 'Add accessory' }}{% endblock %}
+{% block page_subtitle %}Upload a transparent image and set where it sits on the face.{% endblock %}
+
+{% macro error(key) -%}
+    {% if errors.get(key) %}<p class="field-error" role="alert">{{ errors[key] }}</p>{% endif %}
+{%- endmacro %}
+
+{% block content %}
+
+<form method="POST" enctype="multipart/form-data" class="fx-form-layout" id="accessory-form"
+      action="{{ url_for('effects_admin.accessory_edit', accessory_id=accessory.id) if editing else url_for('effects_admin.accessory_new') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="fx-stack">
+        <section class="card fx-card">
+            <h2 class="fx-step">1. Upload image</h2>
+            <label class="fx-dropzone {{ 'has-image' if image_url }} {{ 'is-invalid' if errors.get('image') }}" id="dropzone">
+                <input type="file" name="image" id="image-input" accept="image/png,image/webp" class="visually-hidden"
+                       {{ 'required' if not editing }}>
+                <img id="dropzone-img" src="{{ image_url or '' }}" alt="" {{ 'hidden' if not image_url }}>
+                <span class="fx-dropzone-text">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                    <strong id="dropzone-title">{{ 'Replace image' if image_url else 'Upload PNG or WebP' }}</strong>
+                    <small>Transparent background recommended · up to 5 MB</small>
+                </span>
+            </label>
+            {{ error('image') }}
+        </section>
+
+        <section class="card fx-card">
+            <h2 class="fx-step">2. Basic information</h2>
+            <div class="field">
+                <label for="name">Accessory name</label>
+                <input type="text" id="name" name="name" maxlength="80" required placeholder="e.g. Pink Bunny Ears" value="{{ accessory.name or '' }}">
+                {{ error('name') }}
+            </div>
+            <div class="field">
+                <label for="category">Category <small>(optional)</small></label>
+                <select id="category" name="category_id">
+                    <option value="">Select category</option>
+                    {% for category in categories %}
+                        <option value="{{ category.id }}" {{ 'selected' if accessory.category_id == category.id }}>{{ category.name }}</option>
+                    {% endfor %}
+                </select>
+                {% if not categories %}
+                    <p class="field-hint">No categories yet. You can add them on the <a href="{{ url_for('effects_admin.accessories') }}">Accessory Library</a> page.</p>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="card fx-card">
+            <h2 class="fx-step">3. Positioning</h2>
+            <div class="field">
+                <label for="anchor">Anchor point</label>
+                <select id="anchor" name="anchor" required>
+                    {% for key, label, examples in anchors %}
+                        <option value="{{ key }}" {{ 'selected' if accessory.anchor == key }}>{{ label }} — {{ examples }}</option>
+                    {% endfor %}
+                </select>
+                <p class="field-hint">The face point it follows. Top of head sits the image's bottom edge on the head; the others centre it on the point.</p>
+                {{ error('anchor') }}
+            </div>
+
+            <div class="fx-slider">
+                <label for="scale">Scale <small>width compared with the face</small></label>
+                <input type="range" id="scale" name="scale" min="{{ scale_range[0] }}" max="{{ scale_range[1] }}" step="0.05" value="{{ accessory.scale }}">
+                <output for="scale" id="scale-out">{{ '%.2f'|format(accessory.scale) }}×</output>
+            </div>
+            <div class="fx-slider">
+                <label for="offset_x">Horizontal offset <small>% of face width</small></label>
+                <input type="range" id="offset_x" name="offset_x" min="{{ offset_range[0] }}" max="{{ offset_range[1] }}" step="1" value="{{ accessory.offset_x }}">
+                <output for="offset_x" id="offset_x-out">{{ accessory.offset_x }}</output>
+            </div>
+            <div class="fx-slider">
+                <label for="offset_y">Vertical offset <small>% of face width, + is down</small></label>
+                <input type="range" id="offset_y" name="offset_y" min="{{ offset_range[0] }}" max="{{ offset_range[1] }}" step="1" value="{{ accessory.offset_y }}">
+                <output for="offset_y" id="offset_y-out">{{ accessory.offset_y }}</output>
+            </div>
+            <button type="button" class="link-btn plain-btn" id="reset-position"><i class="fa-solid fa-rotate-left"></i> Reset position</button>
+        </section>
+
+        <section class="card fx-card">
+            <h2 class="fx-step">4. Publishing</h2>
+            <label class="switch-row">
+                <span>
+                    <strong>Visible in Effects Studio</strong>
+                    <small>Customers can pick it in the booth's Effects tab</small>
+                </span>
+                <input type="checkbox" name="active" class="switch" {{ 'checked' if accessory.active }}>
+            </label>
+        </section>
+
+        <div class="fx-form-actions">
+            <a href="{{ url_for('effects_admin.accessories') }}" class="btn btn-outline">Cancel</a>
+            <button type="submit" class="btn btn-primary">
+                <i class="fa-solid fa-check"></i> {{ 'Save changes' if editing else 'Add accessory' }}
+            </button>
+        </div>
+    </div>
+
+    <aside class="fx-preview-col">
+        <section class="card fx-card fx-preview-card">
+            <div class="fx-card-head">
+                <h2>Preview</h2>
+                <span class="tag" id="anchor-tag"></span>
+            </div>
+            <div class="fx-face" id="face">
+                <svg viewBox="0 -70 280 390" aria-hidden="true">
+                    <path d="M40 320c6-52 46-78 100-78s94 26 100 78z" fill="#d9d4cf"/>
+                    <rect x="118" y="238" width="44" height="34" rx="10" fill="#ecc7ae"/>
+                    <ellipse cx="140" cy="180" rx="75" ry="95" fill="#f3d3be"/>
+                    <path d="M66 160c-4-62 30-82 74-82s78 20 74 82c-10-34-38-48-74-48s-64 14-74 48z" fill="#5b4035"/>
+                    <ellipse cx="112" cy="168" rx="7" ry="8" fill="#3b2a22"/>
+                    <ellipse cx="168" cy="168" rx="7" ry="8" fill="#3b2a22"/>
+                    <path d="M140 178v20l-6 4" fill="none" stroke="#c99b80" stroke-width="3" stroke-linecap="round"/>
+                    <path d="M122 228q18 12 36 0" fill="none" stroke="#b0705a" stroke-width="4" stroke-linecap="round"/>
+                    <ellipse cx="98" cy="205" rx="12" ry="7" fill="#f2b3a8" opacity="0.6"/>
+                    <ellipse cx="182" cy="205" rx="12" ry="7" fill="#f2b3a8" opacity="0.6"/>
+                </svg>
+                <span class="fx-anchor-dot" id="anchor-dot"></span>
+                <img id="overlay" src="{{ image_url or '' }}" alt="" {{ 'hidden' if not image_url }}>
+                <p class="fx-face-empty" id="face-empty" {{ 'hidden' if image_url }}>Upload an image to see it here</p>
+            </div>
+            <p class="field-hint">A guide only. In the booth it follows the real face as it moves.</p>
+        </section>
+
+        {% if editing %}
+            <section class="card fx-card fx-danger">
+                <h2>Delete accessory</h2>
+                <p class="field-hint">Removes it from the library and the Effects Studio.</p>
+                <button type="submit" form="delete-form" class="btn btn-outline btn-sm danger-link">
+                    <i class="fa-regular fa-trash-can"></i> Delete
+                </button>
+            </section>
+        {% endif %}
+    </aside>
+</form>
+
+{% if editing %}
+    <form method="POST" id="delete-form" action="{{ url_for('effects_admin.accessory_delete', accessory_id=accessory.id) }}"
+          data-confirm="Delete &quot;{{ accessory.name }}&quot;?" onsubmit="return confirm(this.dataset.confirm);">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    </form>
+{% endif %}
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    // Preview geometry, in the face drawing's units: the view is 280 × 390
+    // starting 70 above the drawing (headroom for ears and crowns), the face
+    // is 150 wide, and each anchor is a point on it. Mirrors effects_admin.ANCHORS.
+    var BOX_W = 280, BOX_H = 390, VIEW_TOP = -70, FACE_W = 150;
+    var ANCHORS = {
+        head_top: [140, 85], forehead: [140, 122], eyes: [140, 168], nose: [140, 196],
+        cheeks: [140, 205], mouth: [140, 228], chin: [140, 270], face: [140, 180]
+    };
+    var LABELS = {
+        {% for key, label, _ in anchors %}{{ key|tojson }}: {{ label|tojson }}{{ ',' if not loop.last }}{% endfor %}
+    };
+
+    var form = document.getElementById('accessory-form');
+    var anchor = document.getElementById('anchor');
+    var scale = document.getElementById('scale');
+    var offsetX = document.getElementById('offset_x');
+    var offsetY = document.getElementById('offset_y');
+    var overlay = document.getElementById('overlay');
+    var dot = document.getElementById('anchor-dot');
+    var tag = document.getElementById('anchor-tag');
+    var input = document.getElementById('image-input');
+    var dropzone = document.getElementById('dropzone');
+    var dropzoneImg = document.getElementById('dropzone-img');
+
+    function pct(value, total) { return (value / total * 100) + '%'; }
+
+    function fillSlider(slider) {
+        var min = +slider.min, max = +slider.max;
+        slider.style.setProperty('--fill', ((slider.value - min) / (max - min) * 100) + '%');
+    }
+
+    function render() {
+        var point = ANCHORS[anchor.value] || ANCHORS.face;
+        var x = point[0] + (+offsetX.value) / 100 * FACE_W;
+        var y = point[1] + (+offsetY.value) / 100 * FACE_W;
+        overlay.style.left = pct(x, BOX_W);
+        overlay.style.top = pct(y - VIEW_TOP, BOX_H);
+        overlay.style.width = pct(+scale.value * FACE_W, BOX_W);
+        overlay.style.transform = anchor.value === 'head_top' ? 'translate(-50%, -100%)' : 'translate(-50%, -50%)';
+        dot.style.left = pct(point[0], BOX_W);
+        dot.style.top = pct(point[1] - VIEW_TOP, BOX_H);
+        tag.textContent = LABELS[anchor.value] || '';
+        document.getElementById('scale-out').textContent = (+scale.value).toFixed(2) + '×';
+        document.getElementById('offset_x-out').textContent = offsetX.value;
+        document.getElementById('offset_y-out').textContent = offsetY.value;
+        [scale, offsetX, offsetY].forEach(fillSlider);
+    }
+
+    // Trim transparent margins, as the booth does (effects/accessories.js),
+    // so the scale here matches what customers see.
+    function showTrimmed(url) {
+        var image = new Image();
+        image.onload = function () {
+            var w = image.naturalWidth, h = image.naturalHeight;
+            try {
+                var canvas = document.createElement('canvas');
+                canvas.width = w; canvas.height = h;
+                var context = canvas.getContext('2d', { willReadFrequently: true });
+                context.drawImage(image, 0, 0);
+                var data = context.getImageData(0, 0, w, h).data;
+                var minX = w, minY = h, maxX = -1, maxY = -1;
+                for (var y = 0; y < h; y++) {
+                    for (var x = 0; x < w; x++) {
+                        if (data[(y * w + x) * 4 + 3] > 8) {
+                            if (x < minX) minX = x;
+                            if (x > maxX) maxX = x;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+                    }
+                }
+                if (maxX < 0) { overlay.src = url; return; }
+                var trimmed = document.createElement('canvas');
+                trimmed.width = maxX - minX + 1; trimmed.height = maxY - minY + 1;
+                trimmed.getContext('2d').drawImage(image, minX, minY, trimmed.width, trimmed.height, 0, 0, trimmed.width, trimmed.height);
+                overlay.src = trimmed.toDataURL();
+            } catch (error) {
+                overlay.src = url;
+            }
+        };
+        image.src = url;
+    }
+    if (overlay.getAttribute('src')) showTrimmed(overlay.getAttribute('src'));
+
+    var objectUrl = null;
+    function showFile(file) {
+        if (!file) return;
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        objectUrl = URL.createObjectURL(file);
+        dropzoneImg.src = objectUrl;
+        dropzoneImg.hidden = false;
+        overlay.hidden = false;
+        showTrimmed(objectUrl);
+        document.getElementById('face-empty').hidden = true;
+        document.getElementById('dropzone-title').textContent = file.name;
+        dropzone.classList.add('has-image');
+    }
+
+    input.addEventListener('change', function () { showFile(input.files[0]); });
+
+    // Drag and drop onto the upload box
+    ['dragenter', 'dragover'].forEach(function (type) {
+        dropzone.addEventListener(type, function (event) {
+            event.preventDefault();
+            dropzone.classList.add('is-dragging');
+        });
+    });
+    ['dragleave', 'drop'].forEach(function (type) {
+        dropzone.addEventListener(type, function () { dropzone.classList.remove('is-dragging'); });
+    });
+    dropzone.addEventListener('drop', function (event) {
+        event.preventDefault();
+        var file = event.dataTransfer.files[0];
+        if (!file || !/^image\/(png|webp)$/.test(file.type)) return;
+        var transfer = new DataTransfer();
+        transfer.items.add(file);
+        input.files = transfer.files;
+        showFile(file);
+    });
+
+    document.getElementById('reset-position').addEventListener('click', function () {
+        scale.value = 1;
+        offsetX.value = 0;
+        offsetY.value = 0;
+        render();
+    });
+
+    form.addEventListener('input', render);
+    render();
+})();
+</script>
+{% endblock %}

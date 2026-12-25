@@ -402,15 +402,25 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Profile photos that fail to load show the person's initial instead
-  document.querySelectorAll('img.account-avatar[data-initial]').forEach((img) => {
-    const fallback = () => {
-      const initial = document.createElement('span');
-      initial.className = img.className;
-      initial.textContent = img.dataset.initial;
-      img.replaceWith(initial);
-    };
-    if (img.complete && img.naturalWidth === 0) fallback();
-    else img.addEventListener('error', fallback, { once: true });
+  function initAvatars(root = document) {
+    root.querySelectorAll('img.account-avatar[data-initial]').forEach((img) => {
+      const fallback = () => {
+        const initial = document.createElement('span');
+        initial.className = img.className;
+        initial.textContent = img.dataset.initial;
+        img.replaceWith(initial);
+      };
+      if (img.complete && img.naturalWidth === 0) fallback();
+      else img.addEventListener('error', fallback, { once: true });
+    });
+  }
+  initAvatars();
+
+  // Content added after load (e.g. profile tabs fetched on first open)
+  // announces itself, so its images get the same treatment.
+  document.addEventListener('stickernest:content', (event) => {
+    initLazyImages(event.target);
+    initAvatars(event.target);
   });
 
   // Account menu: profile, dashboard and logout in one dropdown

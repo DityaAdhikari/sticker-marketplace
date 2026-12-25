@@ -2051,3 +2051,170 @@ select:focus {
         flex-wrap: wrap;
     }
 }
+
+/* =========================================================
+   Cover banners (artist page, My Profile): the picture fills the banner at
+   any size. --cover-x / --cover-y is the point of the picture kept in view
+   and --cover-zoom how far it's scaled up (components/cover.html).
+   ========================================================= */
+
+.cover-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--cover-x, 50%) var(--cover-y, 50%);
+  transform: scale(var(--cover-zoom, 1));
+  transform-origin: var(--cover-x, 50%) var(--cover-y, 50%);
+  pointer-events: none;
+  user-select: none;
+}
+
+[data-cover].is-framing {
+  cursor: grab;
+  touch-action: none;
+  outline: 3px dashed rgba(255, 252, 248, 0.9);
+  outline-offset: -8px;
+}
+
+[data-cover].is-framing:focus-visible {
+  outline-color: #8A5A3E;
+}
+
+[data-cover].is-dragging {
+  cursor: grabbing;
+}
+
+/* While framing, the other cover buttons step aside */
+[data-cover].is-framing .ap-cover-tools,
+[data-cover].is-framing .pf-cover-tools {
+  display: none;
+}
+
+.cover-frame-hint {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  z-index: 5;
+  margin: 0;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(44, 31, 24, 0.62);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+}
+
+.cover-frame-bar {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: calc(100% - 28px);
+  padding: 8px;
+  border-radius: 16px;
+  background: rgba(255, 252, 248, 0.94);
+  box-shadow: 0 4px 16px rgba(73, 51, 38, 0.2);
+  backdrop-filter: blur(6px);
+  cursor: default;
+}
+
+/* Button styles set display, so [hidden] needs saying again: without
+   JavaScript the Reposition button stays out of sight. */
+.cover-frame-bar[hidden],
+.cover-frame-hint[hidden],
+[data-cover-edit][hidden] {
+  display: none !important;
+}
+
+.cover-frame-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px;
+  color: #6E5444;
+  font-size: 13px;
+}
+
+.cover-frame-zoom input {
+  width: 130px;
+  accent-color: #8A5A3E;
+}
+
+.cover-frame-btn {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid #E5D6C8;
+  border-radius: 999px;
+  background: #fff;
+  color: #4A3428;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cover-frame-btn:hover {
+  border-color: #C98F70;
+}
+
+.cover-frame-btn-primary {
+  border-color: #8A5A3E;
+  background: #8A5A3E;
+  color: #fff;
+}
+
+.cover-frame-btn-primary:hover {
+  background: #74482F;
+}
+
+.cover-frame-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.cover-frame-status {
+  flex-basis: 100%;
+  color: #A3462B;
+  font-size: 12px;
+  text-align: right;
+}
+
+.cover-frame-status:empty {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .cover-frame-bar {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    max-width: none;
+    justify-content: center;
+  }
+
+  .cover-frame-zoom {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+
+  .cover-frame-zoom input {
+    flex: 1;
+    width: auto;
+  }
+
+  .cover-frame-hint {
+    font-size: 12px;
+  }
+}
+

@@ -133,11 +133,44 @@
                             {% endif %}
                         </a>
                     </li>
+                    <li>
+                        <a href="{{ url_for('payments.admin_sheet_prices') }}"
+                           class="{{ 'active' if endpoint == 'payments.admin_sheet_prices' }}" title="Sheet Prices">
+                            <i class="fa-solid fa-file-invoice-dollar"></i><span>Sheet Prices</span>
+                        </a>
+                    </li>
                     {% endif %}
                 </ul>
             </div>
             {% endif %}
 
+            {% if staff_can('effects') %}
+            <div class="nav-group">
+                <button type="button" class="nav-group-label" aria-expanded="true">
+                    Effects Studio <i class="fa-solid fa-chevron-down"></i>
+                </button>
+                <ul>
+                    <li>
+                        <a href="{{ url_for('effects_admin.accessories') }}"
+                           class="{{ 'active' if endpoint in ('effects_admin.accessories', 'effects_admin.accessory_new', 'effects_admin.accessory_edit') }}" title="Accessory Library">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i><span>Accessory Library</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{{ url_for('effects_admin.filters') }}"
+                           class="{{ 'active' if endpoint == 'effects_admin.filters' }}" title="Filters">
+                            <i class="fa-solid fa-sliders"></i><span>Filters</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{{ url_for('effects_admin.templates') }}"
+                           class="{{ 'active' if endpoint == 'effects_admin.templates' }}" title="Templates">
+                            <i class="fa-solid fa-table-cells"></i><span>Templates</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+            {% endif %}
             {% if staff_can('security') or staff_can('staff') %}
             <div class="nav-group">
                 <button type="button" class="nav-group-label" aria-expanded="true">

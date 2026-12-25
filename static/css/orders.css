@@ -241,6 +241,49 @@
     background: var(--surface);
 }
 
+/* Line without a picture (e.g. a printed sheet with no thumbnail) */
+.checkout-item-placeholder {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--muted);
+}
+
+/* Printed sheet: number of copies */
+.sheet-copies {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 18px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+}
+
+.sheet-copies label {
+    font-weight: 600;
+}
+
+.sheet-copies input[type="number"] {
+    width: 74px;
+    padding: 7px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--text);
+    font: inherit;
+}
+
+.sheet-copies .checkout-note {
+    margin: 0;
+}
+
 .checkout-item-name {
     display: flex;
     flex-direction: column;

@@ -13,6 +13,8 @@ import io
 import hmac
 import json
 import os
+import shutil
+import uuid
 import re
 import secrets
 import urllib.error
@@ -20,10 +22,10 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
-from flask import Blueprint, Response, render_template, request, redirect, url_for, flash, session, abort
+from flask import Blueprint, Response, current_app, render_template, request, redirect, url_for, flash, session, abort
 from sqlalchemy import func
 
-from models import db, User, Sticker, CartItem, Order, OrderItem, Purchase, PaymentCheck, StickerListing, OrderAddress, OrderFulfilment, Refund, OrderEvent
+from models import db, User, Sticker, CartItem, Order, OrderItem, Purchase, PaymentCheck, StickerListing, OrderAddress, OrderFulfilment, Refund, OrderEvent, Design, SheetPrice, OrderSheet
 from currency import format_paisa
 import earnings
 import orders as order_ops
@@ -115,6 +117,8 @@ def cart_lines(user):
         lines.append({
             "item": item,
             "sticker": sticker,
+            "name": sticker.name,
+            "image": sticker.image,
             "quantity": item.quantity,
             "unit_paisa": unit_paisa,
             "line_paisa": unit_paisa * item.quantity,
@@ -154,10 +158,82 @@ def buy_now_lines(user, sticker_id, quantity):
     return [{
         "item": None,
         "sticker": sticker,
+        "name": sticker.name,
+        "image": sticker.image,
         "quantity": quantity,
         "unit_paisa": unit_paisa,
         "line_paisa": unit_paisa * quantity,
     }]
+
+
+# Prices for printing one sheet, used until an admin changes them
+DEFAULT_SHEET_PRICES = {"A4": 30000, "A5": 25000, "A6": 20000}  # paisa
+
+
+def ensure_sheet_prices():
+    """Create the default sheet prices the first time the app starts."""
+    for size, paisa in DEFAULT_SHEET_PRICES.items():
+        if not db.session.get(SheetPrice, size):
+            db.session.add(SheetPrice(size=size, price_paisa=paisa))
+    db.session.commit()
+
+
+def sheet_price_paisa(size):
+    row = db.session.get(SheetPrice, size)
+    return row.price_paisa if row else None
+
+
+def sheet_lines(user, design_id, quantity):
+    """One saved Studio sheet to be printed, priced from its paper size.
+    Returns None if it can't be ordered."""
+    design = Design.query.filter_by(id=design_id, user_id=user.id).first()
+    if not design:
+        flash("That sheet isn't in your collection.")
+        return None
+
+    try:
+        stickers = (json.loads(design.data) or {}).get("stickers") or []
+    except ValueError:
+        stickers = []
+    if not stickers:
+        flash(f"\"{design.title}\" is empty. Add stickers in the Studio before ordering prints.")
+        return None
+
+    # Custom sizes are priced as the smallest standard sheet they fit on
+    print_size = design.print_size
+    unit_paisa = sheet_price_paisa(print_size) if print_size else None
+    if unit_paisa is None:
+        flash(f"{design.size_label} sheets can't be ordered. Use a size that fits on A4.")
+        return None
+
+    quantity = max(1, min(MAX_QUANTITY, quantity or 1))
+    return [{
+        "item": None,
+        "sticker": None,
+        "design": design,
+        "name": f"{design.title} ({design.size_label} sticker sheet)",
+        "image": design.thumbnail,
+        "quantity": quantity,
+        "unit_paisa": unit_paisa,
+        "line_paisa": unit_paisa * quantity,
+    }]
+
+
+def copy_upload(relative_path, subfolder):
+    """Copy an upload so an order keeps its picture after the original
+    changes. Returns the new path, or None."""
+    from flask import current_app
+    if not relative_path:
+        return None
+    uploads = os.path.join(current_app.static_folder, "uploads")
+    source = os.path.join(uploads, relative_path)
+    if not os.path.isfile(source):
+        return None
+    os.makedirs(os.path.join(uploads, subfolder), exist_ok=True)
+    extension = os.path.splitext(relative_path)[1] or ".jpg"
+    target = f"{subfolder}/{uuid.uuid4().hex}{extension}"
+    shutil.copyfile(source, os.path.join(uploads, target))
+    return target
 
 
 def mark_paid(order, transaction_id):
@@ -499,7 +575,8 @@ def remove_from_cart(item_id):
 def lines_need_shipping(lines):
     """True unless every product in the order is a digital download."""
     return any(
-        not (line["sticker"].listing and line["sticker"].listing.product_type == "digital")
+        not line["sticker"]
+        or not (line["sticker"].listing and line["sticker"].listing.product_type == "digital")
         for line in lines
     )
 
@@ -568,9 +645,15 @@ def checkout():
 
     # "Buy Now" checks out one sticker (?buy=<id>) without using the cart
     buy_id = request.values.get("buy", type=int)
+    sheet_id = request.values.get("sheet", type=int)
     quantity = request.values.get("quantity", 1, type=int)
 
-    if buy_id:
+    if sheet_id:
+        lines = sheet_lines(user, sheet_id, quantity)
+        if not lines:
+            return redirect(url_for("profile") + "#collection")
+        back = url_for("payments.checkout", sheet=sheet_id, quantity=lines[0]["quantity"])
+    elif buy_id:
         lines = buy_now_lines(user, buy_id, quantity)
         if not lines:
             return redirect(request.referrer or url_for("shop"))
@@ -591,6 +674,8 @@ def checkout():
             lines=lines,
             total=total_paisa / 100,
             buy_now=lines[0] if buy_id else None,
+            sheet_order=lines[0] if sheet_id else None,
+            max_quantity=MAX_QUANTITY,
             khalti_ready=bool(KHALTI_SECRET_KEY),
             khalti_min=KHALTI_MIN_PAISA / 100,
             needs_shipping=needs_shipping,
@@ -625,13 +710,25 @@ def checkout():
     # the form.
     order = Order(user_id=user.id, payment_method=method, total_paisa=total_paisa)
     for line in lines:
-        order.items.append(OrderItem(
-            sticker_id=line["sticker"].id,
-            sticker_name=line["sticker"].name,
-            sticker_image=line["sticker"].image,
+        item = OrderItem(
+            sticker_id=line["sticker"].id if line["sticker"] else None,
+            sticker_name=line["name"][:100],
+            sticker_image=line["image"],
             unit_price_paisa=line["unit_paisa"],
             quantity=line["quantity"]
-        ))
+        )
+        design = line.get("design")
+        if design:
+            # Keep a copy of the sheet as ordered, for printing
+            item.sticker_image = copy_upload(design.thumbnail, "orders")
+            item.sheet = OrderSheet(
+                design_id=design.id,
+                # The standard sheet it is printed on; the line name has the exact size
+                paper_size=design.print_size,
+                orientation=design.orientation,
+                data=design.data,
+            )
+        order.items.append(item)
     if address:
         order.address = OrderAddress(**address)
     db.session.add(order)
@@ -644,7 +741,7 @@ def checkout():
     except order_ops.OutOfStock as error:
         db.session.rollback()
         flash(f"{error} Please adjust your order.")
-        return redirect(url_for("payments.cart") if not buy_id else back)
+        return redirect(back if (buy_id or sheet_id) else url_for("payments.cart"))
     db.session.commit()
 
     if method == "cod":
@@ -936,6 +1033,70 @@ def admin_export_orders():
     )
 
 
+MAX_SHEET_PRICE = 50000  # rupees
+
+
+@payments.route("/admin/orders/sheet-prices", methods=["GET", "POST"])
+def admin_sheet_prices():
+    """Print prices for Studio sheets, one per paper size."""
+    admin = current_admin()
+    if not admin:
+        return admin_denied()
+
+    rows = {row.size: row for row in SheetPrice.query.all()}
+
+    if request.method == "POST":
+        changed, errors = [], []
+        for size in DEFAULT_SHEET_PRICES:
+            raw = (request.form.get(f"price-{size}") or "").strip()
+            try:
+                rupees = float(raw)
+            except ValueError:
+                errors.append(f"Enter a price for {size}.")
+                continue
+            if not 1 <= rupees <= MAX_SHEET_PRICE:
+                errors.append(f"{size} price must be between Rs. 1 and Rs. {MAX_SHEET_PRICE:,}.")
+                continue
+            paisa = to_paisa(rupees)
+            row = rows.get(size)
+            if row is None:
+                row = rows[size] = SheetPrice(size=size, price_paisa=paisa)
+                db.session.add(row)
+            if row.price_paisa != paisa:
+                changed.append(f"{size} {format_paisa(row.price_paisa)} → {format_paisa(paisa)}")
+                row.price_paisa = paisa
+            row.updated_by = admin.id
+
+        if errors:
+            db.session.rollback()
+            flash(" ".join(errors))
+        elif changed:
+            db.session.commit()
+            current_app.logger.info("Sheet prices changed by %s: %s", admin.email, "; ".join(changed))
+            flash("Sheet prices updated: " + "; ".join(changed) + ". New orders use these prices.")
+        else:
+            flash("Nothing changed.")
+        return redirect(url_for("payments.admin_sheet_prices"))
+
+    ordered = dict(
+        db.session.query(OrderSheet.paper_size, func.coalesce(func.sum(OrderItem.quantity), 0))
+        .join(OrderItem, OrderSheet.order_item_id == OrderItem.id)
+        .group_by(OrderSheet.paper_size)
+        .all()
+    )
+    editors = {user.id: user for user in User.query.filter(
+        User.id.in_([row.updated_by for row in rows.values() if row.updated_by])
+    )} if rows else {}
+    return render_template(
+        "admin/sheet_prices.html",
+        sizes=[(size, rows.get(size)) for size in DEFAULT_SHEET_PRICES],
+        dimensions={"A4": "210 × 297 mm", "A5": "148 × 210 mm", "A6": "105 × 148 mm"},
+        ordered=ordered,
+        editors=editors,
+        max_price=MAX_SHEET_PRICE,
+    )
+
+
 @payments.route("/admin/orders")
 def admin_orders():
     if not current_admin():
@@ -1065,15 +1226,22 @@ def admin_order_items(order_id):
     admin, order, back = order_action(order_id)
     if not order:
         return back
-    quantities = {}
+    quantities, prices = {}, {}
     for item in order.items:
         value = request.form.get(f"qty-{item.id}", type=int)
         if request.form.get(f"remove-{item.id}"):
             value = 0
         if value is not None:
             quantities[item.id] = value
+        # Revised unit price in rupees (optional)
+        price = request.form.get(f"price-{item.id}", type=float)
+        if price is not None:
+            if not 0 < price <= MAX_SHEET_PRICE:
+                flash(f"{item.sticker_name}: enter a price between Rs. 1 and Rs. {MAX_SHEET_PRICE:,}.")
+                return back
+            prices[item.id] = to_paisa(price)
     try:
-        changed = order_ops.edit_items(order, quantities, admin, MAX_QUANTITY)
+        changed = order_ops.edit_items(order, quantities, admin, MAX_QUANTITY, prices)
     except order_ops.OrderError as error:
         db.session.rollback()
         flash(str(error))

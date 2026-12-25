@@ -317,7 +317,66 @@
 
 .pf-design-actions .pf-btn-primary { flex: 1; }
 
+/* Icon-only buttons on each saved sheet: open, order prints, delete */
+.pf-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--accent-text);
+  font-size: 15px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.pf-icon-btn:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.pf-icon-btn-primary {
+  border-color: #8A5A3E;
+  background: #8A5A3E;
+  color: #fff;
+}
+
+.pf-icon-btn-primary:hover {
+  background: #74482F;
+}
+
+.pf-icon-btn-danger {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.pf-icon-btn-danger:hover {
+  border-color: #E4A39B;
+  background: #FDF1EF;
+  color: #A1362A;
+}
+
+.pf-design-price {
+  margin-left: 4px;
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
 .pf-design-actions form { margin: 0; }
+
+/* Every thumbnail the same size whatever the picture's shape */
+.pf-design-thumb {
+  position: relative;
+  overflow: hidden;
+}
+
+.pf-design-thumb img {
+  position: absolute;
+  inset: 0;
+}
 
 /* ---- Small screens */
 @media (max-width: 760px) {
@@ -335,17 +394,6 @@
   .pf-actions .pf-btn { flex: 1; }
 
   .pf-notice { flex-wrap: wrap; }
-}
-
-/* Every thumbnail the same size whatever the picture's shape */
-.pf-design-thumb {
-  position: relative;
-  overflow: hidden;
-}
-
-.pf-design-thumb img {
-  position: absolute;
-  inset: 0;
 }
 
 .pf .profile-section {
@@ -437,17 +485,22 @@
     linear-gradient(120deg, #F6E3D3 0%, #F0D6C2 55%, #E9C7AE 100%);
 }
 
-/* Uploaded cover: the left side stays readable behind the name */
-.pf-hero.has-cover {
-  background-position: center;
-  background-size: cover;
-}
-
+/* Uploaded cover (an img.cover-img under everything): the left side stays
+   readable behind the name. While repositioning, the name and the wash
+   fade so the whole picture can be seen. */
 .pf-hero.has-cover::before {
   content: "";
   position: absolute;
   inset: 0;
+  z-index: 1;
   background: linear-gradient(100deg, rgba(251, 241, 232, 0.94) 0%, rgba(251, 241, 232, 0.7) 45%, rgba(251, 241, 232, 0) 75%);
+  transition: opacity 0.2s;
+}
+
+.pf-hero.is-framing::before,
+.pf-hero.is-framing .pf-hero-body {
+  opacity: 0.18;
+  pointer-events: none;
 }
 
 /* Soft shapes when there is no cover */
@@ -493,7 +546,8 @@
 
 .pf-hero-body {
   position: relative;
-  z-index: 1;
+  z-index: 2;
+  transition: opacity 0.2s;
   display: flex;
   align-items: center;
   gap: 26px;
@@ -505,7 +559,7 @@
   position: absolute;
   top: 14px;
   right: 14px;
-  z-index: 2;
+  z-index: 3;
   display: flex;
   gap: 8px;
 }
@@ -608,70 +662,25 @@
 }
 
 /* =========================================================
-   Stats row
+   Email reminder (only while the email is unverified)
    ========================================================= */
 
-.pf-stats {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 0;
-  padding: 16px 20px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--card);
-}
-
-.pf-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 4px 28px;
-  border-right: 1px solid var(--border);
-  color: var(--text);
-  text-decoration: none;
-}
-
-.pf-stat:hover .pf-stat-label {
-  color: var(--accent-text);
-}
-
-.pf-stat-label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--text);
-  font-size: 15px;
-  white-space: nowrap;
-}
-
-.pf-stat-label i {
-  color: var(--accent-text);
-  font-size: 17px;
-}
-
-.pf-stat strong {
-  padding-left: 2px;
-  font-size: 24px;
-  line-height: 1.1;
-}
-
 .pf-verify {
-  margin: 0 0 0 auto;
+  margin: 0;
 }
 
 .pf-verify button {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 12px;
-  max-width: 100%;
-  padding: 12px 18px;
+  width: 100%;
+  padding: 11px 18px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 14px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   text-align: left;
   cursor: pointer;
 }
@@ -685,10 +694,25 @@
   font-size: 15px;
 }
 
-.pf-verify button span {
+.pf-verify button > span:first-of-type {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.pf-verify-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pf-verify-action i {
+  font-size: 11px;
 }
 
 /* =========================================================
@@ -730,6 +754,75 @@
   color: #fff;
 }
 
+/* Icon tabs: just the icon and its count; the name appears in a
+   tooltip on hover or keyboard focus */
+.pf-layout .pf-icon-tabs {
+  gap: 12px;
+  overflow: visible;
+}
+
+.pf-layout .pf-icon-tabs .pf-tab {
+  position: relative;
+  gap: 10px;
+  padding: 11px 18px;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+
+.pf-layout .pf-icon-tabs .pf-tab i {
+  font-size: 18px;
+}
+
+.pf-layout .pf-icon-tabs .pf-count {
+  min-width: 26px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-alt, #EAE0D4);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.pf-layout .pf-icon-tabs .pf-tab:hover {
+  border-color: var(--accent);
+}
+
+.pf-layout .pf-icon-tabs .pf-tab.active {
+  border-color: #8A5A3E;
+  background: #8A5A3E;
+  color: #fff;
+}
+
+.pf-layout .pf-icon-tabs .pf-tab.active .pf-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.pf-icon-tabs .pf-tab::after {
+  content: attr(data-label);
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 10;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--text);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -4px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.pf-icon-tabs .pf-tab:hover::after,
+.pf-icon-tabs .pf-tab:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
 /* Empty tabs: a soft card, like the design */
 .pf-layout .empty-profile {
   padding: 56px 24px;
@@ -753,13 +846,6 @@
 /* =========================================================
    Smaller screens
    ========================================================= */
-
-@media (max-width: 1100px) {
-  .pf-verify {
-    flex-basis: 100%;
-    margin-left: 0;
-  }
-}
 
 @media (max-width: 900px) {
   .pf-layout {
@@ -811,14 +897,53 @@
     font-size: 26px;
   }
 
-  .pf-stat {
-    flex: 1 1 33%;
-    padding: 4px 14px;
-    border-right: 0;
-  }
-
   .pf-layout .pf-tab {
     padding: 10px 16px;
     font-size: 14px;
+  }
+}
+
+/* Tabs fetched on first open: loading and error states */
+.pf-layout .pf-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 180px;
+  padding: 40px 24px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--card);
+  color: var(--text-light, #806C5D);
+  font-weight: 500;
+}
+
+.pf-layout .pf-spinner {
+  width: 22px;
+  height: 22px;
+  border: 3px solid rgba(138, 90, 62, 0.2);
+  border-top-color: #8A5A3E;
+  border-radius: 50%;
+  animation: pf-spin 0.8s linear infinite;
+}
+
+@keyframes pf-spin {
+  to { transform: rotate(360deg); }
+}
+
+.pf-layout .pf-retry {
+  padding: 8px 18px;
+  border: none;
+  border-radius: 999px;
+  background: #8A5A3E;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-layout .pf-spinner {
+    animation-duration: 2.4s;
   }
 }

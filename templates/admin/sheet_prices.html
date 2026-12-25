@@ -1,0 +1,69 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Sheet Prices | StickerNest Admin{% endblock %}
+
+{% block breadcrumbs %}<a href="{{ url_for('payments.admin_orders') }}">Orders</a><span>Sheet Prices</span>{% endblock %}
+
+{% block page_title %}Sheet Prices{% endblock %}
+
+{% block content %}
+
+<section class="card">
+    <p class="field-hint sheet-price-intro">
+        What customers pay to have one sticker sheet from the Studio printed and cut.
+        Changes apply to new orders only; orders already placed keep the price they were charged.
+        To change the price on a single unpaid cash-on-delivery order, edit it on the order page.
+    </p>
+
+    <form method="POST" action="{{ url_for('payments.admin_sheet_prices') }}" class="sheet-price-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="user-table-wrapper">
+            <table class="user-table">
+                <thead>
+                    <tr>
+                        <th>Paper</th>
+                        <th>Size</th>
+                        <th>Price per sheet</th>
+                        <th class="num">Sheets ordered</th>
+                        <th>Last changed</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for size, row in sizes %}
+                        <tr>
+                            <td><strong>{{ size }}</strong></td>
+                            <td>{{ dimensions[size] }}</td>
+                            <td>
+                                <label class="visually-hidden" for="price-{{ size }}">{{ size }} price in rupees</label>
+                                <span class="price-input">
+                                    <span>Rs.</span>
+                                    <input type="number" id="price-{{ size }}" name="price-{{ size }}"
+                                           min="1" max="{{ max_price }}" step="0.01" required
+                                           value="{{ '%g'|format(row.price) if row else '' }}">
+                                </span>
+                            </td>
+                            <td class="num">{{ ordered.get(size, 0) }}</td>
+                            <td>
+                                {% if row and row.updated_by %}
+                                    {{ row.updated_at|timeago }}
+                                    {% set editor = editors.get(row.updated_by) %}
+                                    {% if editor %}<small>by {{ editor.name }}</small>{% endif %}
+                                {% else %}
+                                    <span class="field-hint">Default</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="items-edit-bar">
+            <span class="field-hint">Prices include printing and cutting. Delivery isn't charged separately.</span>
+            <button type="submit" class="btn btn-primary">Save prices</button>
+        </div>
+    </form>
+</section>
+
+{% endblock %}

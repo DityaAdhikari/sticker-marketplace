@@ -101,6 +101,11 @@ class Artist(db.Model):
         return cover.image if cover else None
 
     @property
+    def cover(self):
+        """The banner to draw: own cover or the default, with its framing."""
+        return cover_view(self.user)
+
+    @property
     def location(self):
         if not self.user:
             return None
@@ -430,6 +435,111 @@ class Design(db.Model):
 
     user = db.relationship("User", backref="designs")
 
+    def _sheet(self):
+        try:
+            import json
+            return (json.loads(self.data) or {}).get("sheet") or {}
+        except (TypeError, ValueError):
+            return {}
+
+    @property
+    def paper_size(self):
+        """The sheet's paper size as saved from the Studio: A4 / A5 / A6 or Custom."""
+        return self._sheet().get("size") or "A5"
+
+    @property
+    def orientation(self):
+        return self._sheet().get("orientation") or "portrait"
+
+    # Standard sheets, smallest first: (name, short side mm, long side mm)
+    PRINT_SHEETS = (("A6", 105, 148), ("A5", 148, 210), ("A4", 210, 297))
+
+    @property
+    def custom_size_mm(self):
+        """(width, height) in mm for a Custom sheet, else None. Same limits
+        as the Studio: 50-297 mm a side."""
+        if self.paper_size != "Custom":
+            return None
+        sheet = self._sheet()
+        try:
+            w = round(min(297, max(50, float(sheet.get("customWidthMm") or 120))))
+            h = round(min(297, max(50, float(sheet.get("customHeightMm") or 170))))
+        except (TypeError, ValueError):
+            return None
+        return w, h
+
+    @property
+    def print_size(self):
+        """The standard sheet it's printed on, which sets the price: the
+        size itself, or for a Custom sheet the smallest one it fits on.
+        None if it can't be printed (bigger than A4)."""
+        size = self.paper_size
+        if size in ("A4", "A5", "A6"):
+            return size
+        dims = self.custom_size_mm
+        if not dims:
+            return None
+        short, long = sorted(dims)
+        for name, max_short, max_long in self.PRINT_SHEETS:
+            if short <= max_short and long <= max_long:
+                return name
+        return None
+
+    @property
+    def size_label(self):
+        """e.g. "A5" or "Custom 120 × 170 mm"."""
+        dims = self.custom_size_mm
+        if dims:
+            w, h = dims if self.orientation != "landscape" else dims[::-1]
+            return f"Custom {w} × {h} mm"
+        return self.paper_size
+
+
+class SheetPrice(db.Model):
+    """Price for printing one sticker sheet of a paper size. Admins change
+    these under Admin › Sheet Prices."""
+
+    __tablename__ = "sheet_price"
+
+    size = db.Column(db.String(4), primary_key=True)  # "A4", "A5", "A6"
+    price_paisa = db.Column(db.Integer, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    updated_by = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+
+    @property
+    def price(self):
+        return self.price_paisa / 100
+
+
+class OrderSheet(db.Model):
+    """A printed sheet in an order: a copy of the Studio design as it was
+    when ordered, so the print stays the same if the design is later
+    edited or deleted. The order line holds the name and price."""
+
+    __tablename__ = "order_sheet"
+
+    order_item_id = db.Column(
+        db.Integer,
+        db.ForeignKey("order_item.id", ondelete="CASCADE"),
+        primary_key=True
+    )
+
+    # The design it came from (it may have been deleted since)
+    design_id = db.Column(db.Integer, nullable=True)
+
+    paper_size = db.Column(db.String(4), nullable=False)
+    orientation = db.Column(db.String(10), nullable=False, default="portrait")
+
+    data = db.Column(
+        db.Text().with_variant(MEDIUMTEXT(), "mysql"),
+        nullable=False
+    )
+
+    item = db.relationship(
+        "OrderItem",
+        backref=db.backref("sheet", uselist=False, cascade="all, delete-orphan")
+    )
+
 
 class StudioFolder(db.Model):
     """A folder in a user's Studio image library."""
@@ -543,6 +653,61 @@ class ProfileCover(db.Model):
         "User",
         backref=db.backref("profile_cover", uselist=False)
     )
+
+
+# The picture shown when a profile has no cover of its own (2172 x 724, 3:1),
+# and the point kept in view: left of centre so phones still show the whole
+# "stickers make life cuter" line, a third down so wide screens do too.
+DEFAULT_COVER = "images/covers/stickernest-default-v2-{width}.webp"
+DEFAULT_COVER_WIDTHS = (768, 1280, 2172)
+DEFAULT_COVER_FRAMING = (35.0, 33.0, 1.0)
+
+# How far the cover can be zoomed in when framing it.
+COVER_ZOOM_RANGE = (1.0, 2.5)
+
+
+class CoverFraming(db.Model):
+    """How the owner framed their cover: which point of the picture stays
+    in view (x / y, 0-100 %) and how far it's zoomed in. Applies to their
+    own cover, or to the default picture if they have none. Its own table
+    so profile_cover doesn't need altering."""
+
+    __tablename__ = "cover_framing"
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id"),
+        primary_key=True
+    )
+    pos_x = db.Column(db.Float, nullable=False, default=50.0)
+    pos_y = db.Column(db.Float, nullable=False, default=50.0)
+    zoom = db.Column(db.Float, nullable=False, default=1.0)
+
+    user = db.relationship(
+        "User",
+        backref=db.backref("cover_framing", uselist=False, cascade="all, delete-orphan")
+    )
+
+
+def cover_view(user):
+    """Everything a page needs to draw a user's cover banner:
+    {image (path under static/), sources [(path, width)] for srcset or None,
+    is_default, x, y, zoom, default_x, default_y, default_zoom}."""
+    cover = user.profile_cover if user else None
+    framing = user.cover_framing if user else None
+    if cover:
+        view = {"image": "uploads/" + cover.image, "sources": None, "is_default": False,
+                "x": 50.0, "y": 50.0, "zoom": 1.0}
+    else:
+        x, y, zoom = DEFAULT_COVER_FRAMING
+        view = {"image": DEFAULT_COVER.format(width=DEFAULT_COVER_WIDTHS[1]),
+                "sources": [(DEFAULT_COVER.format(width=w), w) for w in DEFAULT_COVER_WIDTHS],
+                "is_default": True, "x": x, "y": y, "zoom": zoom}
+    # What "Reset" goes back to
+    view.update(default_x=view["x"], default_y=view["y"], default_zoom=view["zoom"])
+    if framing:
+        view.update(x=framing.pos_x, y=framing.pos_y, zoom=framing.zoom)
+    return view
 
 
 class StickerReview(db.Model):
@@ -1320,3 +1485,63 @@ class Refund(db.Model):
     )
 
     admin = db.relationship("User")
+
+
+# ---------------------------------------------------------------- Effects Studio (photo booth)
+
+class BoothAccessoryCategory(db.Model):
+    """A group of booth accessories (Ears, Glasses, Crowns...), managed
+    under Admin › Effects Studio."""
+
+    __tablename__ = "booth_accessory_category"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(50), unique=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class BoothAccessory(db.Model):
+    """A transparent image the booth places on a face, e.g. bunny ears.
+
+    Positioning (see effects_admin.ANCHORS):
+    - anchor:   the face point it attaches to ("head_top", "eyes"...)
+    - scale:    its width as a multiple of the face width (1.0 = face width)
+    - offset_x, offset_y: a nudge from the anchor, in percent of the face
+      width; positive is right / down.
+    """
+
+    __tablename__ = "booth_accessory"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(80), nullable=False)
+    # Under static/uploads/, e.g. "booth/3f2a....png"
+    image = db.Column(db.String(255), nullable=False)
+    category_id = db.Column(
+        db.Integer,
+        db.ForeignKey("booth_accessory_category.id", ondelete="SET NULL"),
+        nullable=True
+    )
+    anchor = db.Column(db.String(20), nullable=False, default="head_top")
+    scale = db.Column(db.Float, nullable=False, default=1.0)
+    offset_x = db.Column(db.Integer, nullable=False, default=0)
+    offset_y = db.Column(db.Integer, nullable=False, default=0)
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    updated_by = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+
+    category = db.relationship("BoothAccessoryCategory", backref="accessories")
+    editor = db.relationship("User", foreign_keys=[updated_by])
+
+
+class BoothPreset(db.Model):
+    """Whether one of the booth's built-in filters or templates is shown.
+    No row means shown, so new presets appear without a setup step."""
+
+    __tablename__ = "booth_preset"
+
+    kind = db.Column(db.String(10), primary_key=True)  # "filter" or "template"
+    key = db.Column(db.String(30), primary_key=True)   # e.g. "vintage", "strip"
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    updated_by = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)

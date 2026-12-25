@@ -207,12 +207,22 @@ Placed {{ order.created_at|npt }} NPT · {{ fulfilment_pill(order) }} {{ payment
                             <span class="checkout-item-name">
                                 {% if item.sticker %}
                                     <a href="{{ url_for('admin_product_edit', sticker_id=item.sticker_id) }}">{{ item.sticker_name }}</a>
+                                {% elif item.sheet %}
+                                    {{ item.sticker_name }}
+                                    <span class="sheet-badge"><i class="fa-solid fa-print"></i> Printed sheet · {{ item.sheet.paper_size }} {{ item.sheet.orientation }}</span>
+                                    <a href="{{ url_for('studio_api.studio', order_sheet=item.id) }}" target="_blank" rel="noopener">Open print file in Studio</a>
                                 {% else %}
                                     {{ item.sticker_name }} <small>(product deleted)</small>
                                 {% endif %}
                                 <small>{{ item.unit_price_paisa|paisa }} each</small>
                             </span>
                             <span class="item-edit">
+                                <span class="price-input" title="Price for one">
+                                    <span>Rs.</span>
+                                    <label class="visually-hidden" for="price-{{ item.id }}">Price of one {{ item.sticker_name }}</label>
+                                    <input type="number" id="price-{{ item.id }}" name="price-{{ item.id }}"
+                                           value="{{ '%g'|format(item.unit_price) }}" min="1" step="0.01">
+                                </span>
                                 <label class="visually-hidden" for="qty-{{ item.id }}">Quantity of {{ item.sticker_name }}</label>
                                 <input type="number" id="qty-{{ item.id }}" name="qty-{{ item.id }}" value="{{ item.quantity }}"
                                        min="1" max="{{ max_quantity }}" class="qty-input">
@@ -225,7 +235,7 @@ Placed {{ order.created_at|npt }} NPT · {{ fulfilment_pill(order) }} {{ payment
                         {% endfor %}
                     </ul>
                     <div class="items-edit-bar">
-                        <span class="field-hint">Unpaid cash-on-delivery order: quantities can change until it ships. Stock is adjusted.</span>
+                        <span class="field-hint">Unpaid cash-on-delivery order: prices and quantities can change until it ships. Stock is adjusted and the change is logged.</span>
                         <button type="submit" class="btn btn-primary btn-sm">Update items</button>
                     </div>
                 </form>
@@ -240,6 +250,10 @@ Placed {{ order.created_at|npt }} NPT · {{ fulfilment_pill(order) }} {{ payment
                             {% if item.sticker %}
                                 <a href="{{ url_for('admin_product_edit', sticker_id=item.sticker_id) }}">{{ item.sticker_name }}</a>
                                 <small>by {{ item.sticker.artist.display_name }}</small>
+                            {% elif item.sheet %}
+                                {{ item.sticker_name }}
+                                <span class="sheet-badge"><i class="fa-solid fa-print"></i> Printed sheet · {{ item.sheet.paper_size }} {{ item.sheet.orientation }}</span>
+                                <a href="{{ url_for('studio_api.studio', order_sheet=item.id) }}" target="_blank" rel="noopener">Open print file in Studio</a>
                             {% else %}
                                 {{ item.sticker_name }} <small>(product deleted)</small>
                             {% endif %}

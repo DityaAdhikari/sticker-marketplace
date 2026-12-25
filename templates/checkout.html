@@ -23,15 +23,33 @@
             <ul class="checkout-items">
                 {% for line in lines %}
                 <li>
-                    <img src="{{ url_for('static', filename='uploads/' + line.sticker.image) }}" alt="">
+                    {% if line.image %}
+                        <img src="{{ url_for('static', filename='uploads/' + line.image) }}" alt="">
+                    {% else %}
+                        <span class="checkout-item-placeholder"><i class="fa-regular fa-image"></i></span>
+                    {% endif %}
                     <span class="checkout-item-name">
-                        {{ line.sticker.name }}
+                        {{ line.name }}
                         <small>{{ line.unit_paisa|paisa }} × {{ line.quantity }}</small>
                     </span>
                     <strong>{{ line.line_paisa|paisa }}</strong>
                 </li>
                 {% endfor %}
             </ul>
+
+            {% if sheet_order %}
+                {# Printed sheet: choose how many copies; the price is per sheet #}
+                <form method="GET" action="{{ url_for('payments.checkout') }}" class="sheet-copies">
+                    <input type="hidden" name="sheet" value="{{ sheet_order.design.id }}">
+                    <label for="sheet-copies">Copies</label>
+                    <input type="number" id="sheet-copies" name="quantity" value="{{ sheet_order.quantity }}"
+                           min="1" max="{{ max_quantity }}" onchange="this.form.submit()">
+                    <noscript><button type="submit">Update</button></noscript>
+                    <span class="checkout-note">
+                        {{ sheet_order.design.size_label }} sheet, printed and cut, {{ sheet_order.unit_paisa|paisa }} each.{% if sheet_order.design.paper_size == 'Custom' %} Priced as {{ sheet_order.design.print_size }}.{% endif %}
+                    </span>
+                </form>
+            {% endif %}
 
             {% if needs_shipping %}
                 {# Inputs belong to the payment form in the sidebar through form="checkout-form" #}
@@ -67,7 +85,11 @@
                 <p class="checkout-note"><i class="fa-solid fa-download"></i> Digital order: nothing to deliver, so no address needed.</p>
             {% endif %}
 
-            {% if buy_now %}
+            {% if sheet_order %}
+                <a href="{{ url_for('profile') }}#collection" class="checkout-link">
+                    <i class="fa-solid fa-arrow-left"></i> Back to My Collection
+                </a>
+            {% elif buy_now %}
                 <a href="{{ url_for('sticker_detail', sticker_id=buy_now.sticker.id) }}" class="checkout-link">
                     <i class="fa-solid fa-arrow-left"></i> Back to sticker
                 </a>
@@ -86,7 +108,10 @@
                   onsubmit="this.querySelector('button[type=submit]').disabled = true;">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-                {% if buy_now %}
+                {% if sheet_order %}
+                    <input type="hidden" name="sheet" value="{{ sheet_order.design.id }}">
+                    <input type="hidden" name="quantity" value="{{ sheet_order.quantity }}">
+                {% elif buy_now %}
                     <input type="hidden" name="buy" value="{{ buy_now.sticker.id }}">
                     <input type="hidden" name="quantity" value="{{ buy_now.quantity }}">
                 {% endif %}

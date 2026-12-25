@@ -1,0 +1,47 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Templates | StickerNest Admin{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/effects-admin.css') }}">{% endblock %}
+
+{% block page_title %}Templates{% endblock %}
+{% block page_subtitle %}Choose which photo layouts customers can use in the Effects Studio.{% endblock %}
+
+{% block content %}
+
+<form method="POST" action="{{ url_for('effects_admin.templates') }}" class="card fx-card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="fx-card-head">
+        <h2>Photo layouts</h2>
+        <span class="fx-pill fx-pill--active">Shown: {{ shown }} of {{ presets|length }}</span>
+    </div>
+
+    <div class="fx-preset-grid">
+        {% for key, label, hint, cols, rows in presets %}
+            {% set locked = key == always_on %}
+            <label class="fx-preset">
+                <span class="fx-preset-art fx-layout-art">
+                    <span class="fx-layout is-{{ key }}" style="--cols: {{ cols }}; --rows: {{ rows }}">
+                        {% for _ in range(cols * rows) %}<span></span>{% endfor %}
+                    </span>
+                </span>
+                <span class="fx-preset-foot">
+                    <span>
+                        <strong>{{ label }}</strong>
+                        <small>{{ hint }}{{ ' · always shown' if locked }}</small>
+                    </span>
+                    <input type="checkbox" name="enabled" value="{{ key }}" class="switch"
+                           {{ 'checked' if key in enabled }} {{ 'disabled' if locked }} aria-label="Show {{ label }}">
+                </span>
+            </label>
+        {% endfor %}
+    </div>
+
+    <div class="items-edit-bar">
+        <span class="field-hint">Single is always shown, so customers can always keep photos on their own.</span>
+        <button type="submit" class="btn btn-primary">Save templates</button>
+    </div>
+</form>
+
+{% endblock %}

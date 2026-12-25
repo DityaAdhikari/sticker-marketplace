@@ -68,6 +68,7 @@ body {
 /* Call To Actions */
 .hero-cta-group {
   display: flex;
+  flex-wrap: wrap;
   gap: 15px;
   margin-bottom: 40px;
 }
@@ -102,6 +103,25 @@ body {
 .btn-secondary:hover {
   border-color: var(--accent);
   background-color: rgba(201, 143, 112, 0.08);
+}
+
+/* Photo Booth (camera) button, links to the Effects Booth app */
+.btn-booth {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+}
+
+.btn-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background-color: rgba(201, 143, 112, 0.18);
+  color: var(--text);
 }
 
 /* Right Content: Overlapping Sticker Stack Canvas Base */

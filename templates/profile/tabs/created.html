@@ -1,0 +1,30 @@
+{# Profile > Created (artists), loaded when the tab is first opened (profile_tab). #}
+{% if created_stickers %}
+    <div class="stickers-grid">
+        {% for sticker in created_stickers %}
+            <div class="sticker-card">
+                <div class="card-image-wrapper">
+                    <div class="feature_product">
+                        <a href="{{ url_for('sticker_detail', sticker_id=sticker.id) }}">
+                            <img src="{{ url_for('static', filename='uploads/' + sticker.image) }}"
+                                 alt="{{ sticker.name }}" class="product-img" loading="lazy" decoding="async">
+                        </a>
+                    </div>
+                </div>
+                <div class="card-meta">
+                    <h3 class="product-name">
+                        <a href="{{ url_for('sticker_detail', sticker_id=sticker.id) }}">{{ sticker.name }}</a>
+                    </h3>
+                    <span class="currency-price">{{ sticker.price|rupees }}</span>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+{% else %}
+    <div class="empty-profile">
+        <div class="empty-icon">✦</div>
+        <h3>No stickers in the shop yet</h3>
+        <p>Upload one from your Artist Dashboard.</p>
+        <a href="{{ url_for('artist_dashboard') }}">Artist Dashboard</a>
+    </div>
+{% endif %}

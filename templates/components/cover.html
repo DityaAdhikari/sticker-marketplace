@@ -1,0 +1,50 @@
+{# Cover banner picture and its framing tools, shared by the artist page and
+   My Profile. Usage:
+     {% from "components/cover.html" import cover_img, cover_frame_tools %}
+     <div class="... has-cover-img" data-cover ...>{{ cover_img(view) }}
+       ... {{ cover_frame_tools() }} (owner only) </div>
+   view comes from models.cover_view(user). The picture fills the banner at
+   any size (object-fit: cover); x / y is the point of the picture kept in
+   view and zoom how far it's scaled up, so the framing holds on any screen. #}
+
+{% macro cover_img(view) %}
+<img class="cover-img"
+     src="{{ url_for('static', filename=view.image) }}"
+     {% if view.sources %}
+     srcset="{% for path, width in view.sources %}{{ url_for('static', filename=path) }} {{ width }}w{{ ', ' if not loop.last }}{% endfor %}"
+     sizes="100vw"
+     {% endif %}
+     alt="" decoding="async" fetchpriority="high" draggable="false"
+     style="--cover-x: {{ view.x }}%; --cover-y: {{ view.y }}%; --cover-zoom: {{ view.zoom }};"
+     data-x="{{ view.x }}" data-y="{{ view.y }}" data-zoom="{{ view.zoom }}"
+     data-default-x="{{ view.default_x }}" data-default-y="{{ view.default_y }}" data-default-zoom="{{ view.default_zoom }}">
+{% endmacro %}
+
+{# The button that starts framing; put it with the other cover buttons. #}
+{% macro cover_frame_button(class_name) %}
+<button type="button" class="{{ class_name }}" data-cover-edit hidden>
+    <i class="fa-solid fa-up-down-left-right" aria-hidden="true"></i> Reposition
+</button>
+{% endmacro %}
+
+{# Shown while framing: zoom, reset, cancel, save. Hidden until then (and
+   without JavaScript, along with the Reposition button). #}
+{% macro cover_frame_bar() %}
+<p class="cover-frame-hint" hidden aria-hidden="true">
+    <i class="fa-solid fa-hand" aria-hidden="true"></i> Drag to move · arrow keys work too
+</p>
+<div class="cover-frame-bar" role="group" aria-label="Reposition cover" hidden
+     data-save-url="{{ url_for('save_cover_framing') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="cover-frame-zoom">
+        <i class="fa-solid fa-magnifying-glass-minus" aria-hidden="true"></i>
+        <span class="visually-hidden">Zoom</span>
+        <input type="range" min="1" max="2.5" step="0.01" value="1" data-cover-zoom>
+        <i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i>
+    </label>
+    <button type="button" class="cover-frame-btn" data-cover-reset title="Back to the centre">Reset</button>
+    <button type="button" class="cover-frame-btn" data-cover-cancel>Cancel</button>
+    <button type="button" class="cover-frame-btn cover-frame-btn-primary" data-cover-save>Save</button>
+    <span class="cover-frame-status" role="status" aria-live="polite"></span>
+</div>
+{% endmacro %}

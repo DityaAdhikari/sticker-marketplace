@@ -1,0 +1,1880 @@
+/* StickerNest Effects Studio. Every class is prefixed with booth-.
+   Desktop: three columns (tools · camera · your photos) that fit one screen;
+   the camera takes whatever height is left and never pushes the page longer. */
+
+.booth {
+    --booth-bg: #F8F1E8;
+    --booth-paper: #FFFCF7;
+    --booth-card: #F3EADF;
+    --booth-ink: #493326;
+    --booth-dark: #5A3B2C;
+    --booth-muted: #806C5D;
+    --booth-accent: #C98F70;
+    --booth-accent-deep: #A8704F;
+    --booth-accent-soft: #F6E2D5;
+    --booth-green: #A6AD8A;
+    --booth-line: #EADDCF;
+    --booth-screen: #4A3428;
+    --booth-radius: 18px;
+    --booth-shadow: 0 1px 2px rgba(73, 51, 38, 0.04), 0 8px 24px rgba(73, 51, 38, 0.05);
+
+    height: 100vh;
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+    color: var(--booth-ink);
+    background:
+        radial-gradient(circle at 0 100%, #EFDCCB 0 120px, transparent 121px),
+        radial-gradient(circle at 100% 100%, #EFDCCB 0 90px, transparent 91px),
+        radial-gradient(circle at 100% 0, #F2E3D5 0 70px, transparent 71px),
+        var(--booth-bg);
+}
+
+/* TOP BAR: just Back */
+
+.booth-topbar {
+    display: flex;
+    align-items: center;
+    padding: 8px clamp(14px, 2vw, 26px) 0;
+}
+
+.booth-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    margin-left: -10px;
+    border-radius: 10px;
+    color: var(--booth-ink);
+    font-size: 15px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background 0.2s;
+}
+
+.booth-back:hover {
+    background: var(--booth-card);
+}
+
+/* Your Photos, on the right of the top bar: opens the photos panel */
+.booth-photos-toggle {
+    margin-left: auto;
+    margin-right: -10px;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.booth-photos-toggle.is-open {
+    background: var(--booth-card);
+}
+
+.booth-count--pop {
+    animation: booth-pop 0.3s ease-out;
+}
+
+.booth-icon-btn {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: var(--booth-muted);
+    cursor: pointer;
+}
+
+.booth-icon-btn:hover {
+    background: var(--booth-card);
+    color: var(--booth-ink);
+}
+
+.booth-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* BODY: tools · camera · your photos */
+
+.booth-body {
+    min-height: 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) clamp(210px, 17vw, 260px);
+    gap: clamp(12px, 1.4vw, 20px);
+    padding: 8px clamp(14px, 2vw, 26px) 14px;
+}
+
+/* Your Photos closed: the camera takes its space */
+.booth-body.is-photos-closed {
+    grid-template-columns: auto minmax(0, 1fr);
+}
+
+/* Portrait views are narrow, so they're centred on the whole screen rather
+   than in the space beside the icons (the icons sit over the empty left
+   edge), and get a little more height. Landscape fills the width beside the
+   icons as before. Desktop layout only. */
+@media (min-width: 1101px) {
+    .booth-body.is-tall {
+        padding-bottom: 8px;
+    }
+
+    .booth-body.is-tall > * {
+        grid-row: 1;
+    }
+
+    .booth-body.is-tall .booth-center {
+        grid-column: 1 / -1;
+        gap: 8px;
+    }
+
+    .booth-body.is-tall:not(.is-photos-closed) .booth-center {
+        grid-column: 1 / 3;
+    }
+
+    .booth-body.is-tall .booth-side {
+        grid-column: 1;
+    }
+
+    .booth-body.is-tall .booth-photos {
+        grid-column: 3;
+    }
+}
+
+.booth-side,
+.booth-photos {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--booth-paper);
+    border: 1px solid var(--booth-line);
+    border-radius: var(--booth-radius);
+    box-shadow: var(--booth-shadow);
+}
+
+/* LEFT PANEL: tabs */
+
+/* Just the three icons; their options drop down underneath. */
+.booth-side {
+    position: relative;
+    align-self: start;
+    width: max-content;
+    z-index: 30;
+}
+
+.booth-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 6px;
+    border-radius: var(--booth-radius);
+    background: var(--booth-bg);
+}
+
+.booth-tab {
+    position: relative;
+    flex: none;
+    width: 52px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 11px 6px;
+    border: none;
+    border-radius: 12px;
+    background: var(--booth-card);
+    color: var(--booth-ink);
+    font-size: 14px;
+    font-weight: 600;
+    transition: background 0.2s, color 0.2s;
+}
+
+.booth-tab svg {
+    flex: none;
+}
+
+.booth-tab:hover:not(.is-active) {
+    background: #EBDFD1;
+}
+
+.booth-tab.is-active {
+    background: var(--booth-dark);
+    color: #FFF8F1;
+    box-shadow: 0 4px 10px rgba(90, 59, 44, 0.25);
+}
+
+/* The tab's name, popping up under its icon on hover, focus or touch. */
+.booth-tab-tip {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 50%;
+    z-index: 40;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: var(--booth-dark);
+    color: #FFF8F1;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, -4px);
+    transition: opacity 0.15s, transform 0.15s;
+}
+
+.booth-tab-tip::before {
+    content: "";
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    border: 5px solid transparent;
+    border-bottom-color: var(--booth-dark);
+    transform: translateX(-50%);
+}
+
+.booth-tab:hover .booth-tab-tip,
+.booth-tab:focus-visible .booth-tab-tip,
+.booth-tab.is-peeking .booth-tab-tip {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+/* Touch screens have no hover: don't leave a name stuck up after a tap. */
+@media (hover: none) {
+    .booth-tab:hover:not(.is-peeking) .booth-tab-tip {
+        opacity: 0;
+    }
+}
+
+/* The drop-down: floats over the camera, scrolls if it's tall. */
+.booth-side-body {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    width: clamp(290px, 24vw, 340px);
+    max-height: calc(100dvh - 140px);
+    overflow-y: auto;
+    padding: 12px 16px 18px;
+    border: 1px solid var(--booth-line);
+    border-radius: var(--booth-radius);
+    background: var(--booth-paper);
+    box-shadow: 0 16px 40px rgba(73, 51, 38, 0.18);
+    animation: booth-drop 0.16s ease-out;
+}
+
+.booth-side-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.booth-side-head h2 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+@keyframes booth-drop {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: none; }
+}
+
+.booth-section {
+    padding: 10px 0 4px;
+}
+
+.booth-section + .booth-section {
+    border-top: 1px solid var(--booth-line);
+    margin-top: 8px;
+}
+
+.booth-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.booth-section-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 2px;
+    border: none;
+    background: none;
+    color: var(--booth-ink);
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.booth-section-toggle svg:last-child {
+    transform: rotate(180deg);
+    transition: transform 0.2s;
+}
+
+.booth-section-toggle.is-open svg:last-child {
+    transform: none;
+}
+
+.booth-section-body {
+    display: grid;
+    gap: 12px;
+    padding: 8px 0 6px;
+}
+
+.booth-note {
+    margin: 12px 0 2px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--booth-bg);
+    color: var(--booth-muted);
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.booth-empty {
+    margin: 0;
+    color: var(--booth-muted);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.booth-empty--art {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    padding: 22px 14px;
+    border: 1.5px dashed var(--booth-line);
+    border-radius: 14px;
+    text-align: center;
+}
+
+.booth-empty--art strong {
+    color: var(--booth-ink);
+    font-size: 15px;
+}
+
+.booth-empty-icon {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    margin-bottom: 4px;
+    border-radius: 50%;
+    background: var(--booth-accent-soft);
+    color: var(--booth-accent-deep);
+}
+
+/* Effects (admin-managed) */
+
+.booth-effect-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.booth-effect-group h3 {
+    margin: 4px 0 8px;
+    color: var(--booth-muted);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.booth-effect-group + .booth-effect-group {
+    margin-top: 8px;
+}
+
+.booth-effect-tile {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 1.25;
+    padding: 8px;
+    border: 1.5px solid var(--booth-line);
+    border-radius: 12px;
+    background: #fff;
+    transition: border-color 0.2s, box-shadow 0.2s, transform 0.15s;
+}
+
+.booth-effect-tile:hover:not(:disabled) {
+    border-color: var(--booth-accent);
+    transform: translateY(-1px);
+}
+
+.booth-effect-tile.is-on {
+    border: 2px solid var(--booth-accent);
+    box-shadow: 0 0 0 3px var(--booth-accent-soft);
+}
+
+.booth-effect-tile img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+.booth-effect-check {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: var(--booth-accent);
+    color: #fff;
+}
+
+/* Filters */
+
+.booth-filter-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px 8px;
+}
+
+.booth-filter-tile {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--booth-ink);
+    font-size: 13px;
+}
+
+.booth-filter-thumb {
+    width: 100%;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border: 2.5px solid transparent;
+    border-radius: 12px;
+    background: var(--booth-card);
+    transition: border-color 0.2s, transform 0.15s;
+}
+
+.booth-filter-tile:hover .booth-filter-thumb {
+    transform: translateY(-1px);
+}
+
+.booth-filter-tile.is-active .booth-filter-thumb {
+    border-color: var(--booth-accent);
+    box-shadow: 0 0 0 3px var(--booth-accent-soft);
+}
+
+.booth-filter-tile.is-active {
+    font-weight: 700;
+}
+
+.booth-filter-thumb img,
+.booth-filter-swatch {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Stand-in picture while the camera is off: the filter still shows on it. */
+.booth-filter-swatch {
+    background:
+        radial-gradient(circle at 50% 42%, #F4CDB4 0 18%, transparent 19%),
+        radial-gradient(ellipse at 50% 100%, #8A5A44 0 38%, transparent 39%),
+        linear-gradient(160deg, #9EC3D6, #F2C9A6 60%, #D98E73);
+}
+
+/* Auto-enhance */
+
+.booth-auto {
+    margin: 12px 0 4px;
+}
+
+.booth-auto-btn {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 12px 14px;
+    border: 1.5px solid var(--booth-line);
+    border-radius: 14px;
+    background: var(--booth-paper);
+    color: var(--booth-ink);
+    text-align: left;
+    transition: border-color 0.2s, background 0.2s;
+}
+
+.booth-auto-btn:hover:not(:disabled) {
+    border-color: var(--booth-accent);
+}
+
+.booth-auto-btn.is-on {
+    border-color: var(--booth-accent-deep);
+    background: var(--booth-accent-soft);
+}
+
+.booth-auto-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.booth-auto-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    background: var(--booth-accent-soft);
+    color: var(--booth-accent-deep);
+}
+
+.booth-auto-btn.is-on .booth-auto-icon {
+    background: var(--booth-accent-deep);
+    color: #fff;
+}
+
+.booth-auto-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.booth-auto-text strong {
+    font-size: 15px;
+}
+
+.booth-auto-text small {
+    color: var(--booth-muted);
+    font-size: 12.5px;
+    line-height: 1.35;
+}
+
+.booth-auto-status {
+    flex: none;
+    margin-left: auto;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--booth-paper);
+    color: var(--booth-accent-deep);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.booth-auto-hint {
+    margin: 8px 2px 0;
+    color: var(--booth-muted);
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+/* Adjust sliders */
+
+.booth-slider-group {
+    margin-top: 4px;
+    color: var(--booth-muted);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.booth-slider {
+    display: grid;
+    grid-template-columns: 86px minmax(0, 1fr) 34px;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+}
+
+.booth-slider output {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--booth-muted);
+}
+
+.booth-slider input {
+    --fill: 50%;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    margin: 0;
+    border-radius: 999px;
+    background: linear-gradient(to right, var(--booth-accent-deep) var(--fill), var(--booth-line) var(--fill));
+    cursor: pointer;
+}
+
+.booth-slider input::-webkit-slider-thumb {
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--booth-dark);
+    border: 2px solid var(--booth-paper);
+    box-shadow: 0 1px 4px rgba(73, 51, 38, 0.35);
+}
+
+.booth-slider input::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--booth-dark);
+    border: 2px solid var(--booth-paper);
+    box-shadow: 0 1px 4px rgba(73, 51, 38, 0.35);
+}
+
+/* Card colour swatches (Templates tab) */
+
+.booth-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.booth-swatch {
+    --swatch: var(--booth-paper);
+    --swatch-ink: var(--booth-ink);
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid rgba(73, 51, 38, 0.18);
+    border-radius: 50%;
+    background: var(--swatch);
+    color: var(--swatch-ink);
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s;
+}
+
+.booth-swatch:hover {
+    transform: scale(1.08);
+}
+
+.booth-swatch.is-active {
+    box-shadow: 0 0 0 2px var(--booth-paper), 0 0 0 4px var(--booth-accent-deep);
+}
+
+/* Custom: a rainbow ring until a custom colour is chosen; the native colour
+   input covers it, invisible, so clicking opens the system picker. */
+.booth-swatch--custom:not(.is-active) {
+    background: conic-gradient(#E5484D, #F5B14C, #F1E05A, #7BC96F, #4CB5F5, #8C6FE0, #E5484D);
+}
+
+.booth-swatch--custom:not(.is-active)::after {
+    content: "+";
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--booth-paper);
+    color: var(--booth-ink);
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.booth-swatch input[type="color"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.booth-swatch:has(input:focus-visible),
+.booth-swatch:focus-visible {
+    outline: 3px solid var(--booth-accent);
+    outline-offset: 3px;
+}
+
+.booth-swatch--small {
+    width: 28px;
+    height: 28px;
+}
+
+.booth-swatch-name {
+    margin: 0;
+    color: var(--booth-muted);
+    font-size: 13px;
+}
+
+.booth-text-color {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.booth-text-color > span {
+    margin-right: auto;
+}
+
+.booth-swatch-hint {
+    margin: 0;
+    color: var(--booth-muted);
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+.booth-swatch-hint.is-warning {
+    color: #B4452F;
+}
+
+/* Templates */
+
+.booth-template-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+}
+
+.booth-template-tile {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+    padding: 10px;
+    border: 1.5px solid var(--booth-line);
+    border-radius: 14px;
+    background: #fff;
+    color: var(--booth-ink);
+    text-align: left;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.booth-template-tile:hover {
+    border-color: var(--booth-accent);
+}
+
+.booth-template-tile.is-active {
+    border-color: var(--booth-accent);
+    box-shadow: 0 0 0 3px var(--booth-accent-soft);
+}
+
+.booth-template-label {
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.booth-template-hint {
+    font-size: 12px;
+    color: var(--booth-muted);
+}
+
+.booth-template-art {
+    justify-self: center;
+    display: grid;
+    grid-template-columns: repeat(var(--cols), 1fr);
+    grid-template-rows: repeat(var(--rows), 1fr);
+    gap: 3px;
+    width: 56px;
+    height: 56px;
+    margin-bottom: 8px;
+    padding: 5px;
+    border-radius: 6px;
+    background: var(--booth-bg);
+    box-shadow: inset 0 0 0 1px var(--booth-line);
+}
+
+.booth-template-art span {
+    border-radius: 3px;
+    background: #D9BFAA;
+}
+
+.booth-template-art.is-single span {
+    background: linear-gradient(135deg, #D9BFAA, #C98F70);
+}
+
+.booth-template-art.is-polaroid {
+    width: 48px;
+    padding: 5px 5px 14px;
+}
+
+.booth-template-art.is-strip {
+    width: 30px;
+    padding-bottom: 9px;
+}
+
+.booth-template-art.is-duo {
+    height: 44px;
+    padding-bottom: 9px;
+}
+
+.booth-template-art.is-grid {
+    padding-bottom: 9px;
+}
+
+.booth-template-preview {
+    display: grid;
+    place-items: center;
+    min-height: 120px;
+    padding: 12px;
+    border-radius: 14px;
+    background: var(--booth-bg);
+}
+
+.booth-template-preview img {
+    display: block;
+    max-width: 100%;
+    max-height: 340px;
+    border-radius: 4px;
+    box-shadow: 0 6px 18px rgba(73, 51, 38, 0.16);
+}
+
+/* Switches (face tracking) */
+
+.booth-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+}
+
+.booth-switch input {
+    flex: 0 0 auto;
+    appearance: none;
+    position: relative;
+    width: 34px;
+    height: 20px;
+    margin: 0;
+    border-radius: 999px;
+    background: var(--booth-line);
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.booth-switch input::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.2s;
+}
+
+.booth-switch input:checked {
+    background: var(--booth-accent);
+}
+
+.booth-switch input:checked::after {
+    transform: translateX(14px);
+}
+
+.booth-switch:has(input:disabled) {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.booth-beta {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--booth-card);
+    color: var(--booth-muted);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+/* CENTRE: stage and controls */
+
+.booth-center {
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* STAGE + SCREEN
+   The stage is the leftover space above the controls. The screen inside it
+   is as large as fits while keeping exactly --frame-ratio (the crop's shape,
+   or the photo's), so the video fills it with no dark bars. Container units
+   (cqw/cqh) size it against the stage. */
+
+.booth-stage {
+    flex: 1 1 auto;
+    min-height: 200px;
+    container-type: size;
+    display: grid;
+    place-items: center;
+}
+
+.booth-stage.is-fullscreen {
+    padding: 24px;
+    background: #2C1F18;
+}
+
+.booth-screen {
+    --frame-ratio: 0.75;
+    position: relative;
+    width: min(100cqw, 100cqh * var(--frame-ratio));
+    height: min(100cqh, 100cqw / var(--frame-ratio));
+    border-radius: var(--booth-radius);
+    overflow: hidden;
+    background: var(--booth-screen);
+    box-shadow: 0 14px 34px rgba(73, 51, 38, 0.18);
+    display: grid;
+    place-items: center;
+    transition: width 0.35s ease, height 0.35s ease;
+}
+
+/* The screen already has the crop's shape, so cover shows exactly the crop
+   (positioned by object-position from framing.js) without stretching.
+   Hidden with visibility (not display:none) so the browser keeps playing it. */
+.booth-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    visibility: hidden;
+}
+
+.booth-video.is-visible {
+    visibility: visible;
+}
+
+/* Front cameras show as a mirror; captures are mirrored the same way. */
+.booth-video.is-mirrored {
+    transform: scaleX(-1);
+}
+
+/* Face overlays: exactly cover the video, ignore clicks. */
+.booth-faces {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    visibility: hidden;
+}
+
+.booth-faces.is-visible {
+    visibility: visible;
+}
+
+/* Photos are already cropped; contain shows them whole. */
+.booth-photo {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    animation: booth-pop 0.3s ease-out;
+}
+
+/* Before / after comparison */
+
+.booth-photo--before {
+    animation: none;
+}
+
+.booth-compare-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: #fff;
+    box-shadow: 0 0 6px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+}
+
+.booth-compare-knob {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    background: #fff;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.booth-compare-knob::before,
+.booth-compare-knob::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 0;
+    height: 0;
+    border: 5px solid transparent;
+    transform: translateY(-50%);
+}
+
+.booth-compare-knob::before {
+    left: 5px;
+    border-right-color: var(--booth-dark);
+}
+
+.booth-compare-knob::after {
+    right: 5px;
+    border-left-color: var(--booth-dark);
+}
+
+.booth-compare-label {
+    position: absolute;
+    bottom: 14px;
+    pointer-events: none;
+}
+
+.booth-compare-label--before {
+    left: 14px;
+}
+
+.booth-compare-label--after {
+    right: 14px;
+}
+
+/* Invisible slider over the whole picture: drag anywhere to move the line. */
+.booth-compare-range {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: ew-resize;
+    appearance: none;
+}
+
+.booth-compare-range::-webkit-slider-thumb {
+    appearance: none;
+    width: 34px;
+    height: 100vh;
+}
+
+.booth-compare-range::-moz-range-thumb {
+    width: 34px;
+    height: 100vh;
+    border: 0;
+}
+
+.booth-screen:has(.booth-compare-range:focus-visible) .booth-compare-knob {
+    outline: 3px solid var(--booth-accent);
+    outline-offset: 2px;
+}
+
+.booth-glass-btn.is-active {
+    background: #fff;
+    color: var(--booth-dark);
+}
+
+.booth-glass-btn.is-active:hover {
+    background: #fff;
+}
+
+.booth-screen-top {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    pointer-events: none;
+}
+
+.booth-screen-top > * {
+    pointer-events: auto;
+}
+
+.booth-screen-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.booth-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
+    border-radius: 10px;
+    background: rgba(44, 31, 24, 0.55);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    backdrop-filter: blur(6px);
+}
+
+.booth-live-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #E5484D;
+    animation: booth-pulse 1.8s ease-out infinite;
+}
+
+.booth-face-count {
+    position: absolute;
+    left: 14px;
+    bottom: 14px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.booth-glass-btn {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: none;
+    border-radius: 10px;
+    background: rgba(44, 31, 24, 0.55);
+    color: #fff;
+    backdrop-filter: blur(6px);
+    transition: background 0.2s;
+}
+
+.booth-glass-btn:hover {
+    background: rgba(44, 31, 24, 0.75);
+}
+
+.booth-segmented {
+    display: inline-flex;
+    padding: 3px;
+    border: 1.5px solid var(--booth-line);
+    border-radius: 11px;
+    background: var(--booth-paper);
+}
+
+.booth-segmented button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--booth-muted);
+    font-size: 13px;
+    font-weight: 600;
+    transition: background 0.2s, color 0.2s;
+}
+
+.booth-segmented button.is-active {
+    background: var(--booth-card);
+    color: var(--booth-ink);
+}
+
+.booth-segmented--glass {
+    border: none;
+    border-radius: 10px;
+    background: rgba(44, 31, 24, 0.55);
+    backdrop-filter: blur(6px);
+}
+
+.booth-segmented--glass button {
+    padding: 7px 9px;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.booth-segmented--glass button:hover {
+    color: #fff;
+}
+
+.booth-segmented--glass button.is-active {
+    background: rgba(255, 255, 255, 0.22);
+    color: #fff;
+}
+
+/* Photos per go: − N + */
+
+.booth-shots {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.booth-shots-label {
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.booth-shots-control {
+    display: inline-flex;
+    align-items: center;
+    border: 1.5px solid var(--booth-line);
+    border-radius: 12px;
+    background: #fff;
+}
+
+.booth-shots-control button {
+    width: 36px;
+    height: 34px;
+    border: none;
+    background: none;
+    color: var(--booth-ink);
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.booth-shots-control button:disabled {
+    opacity: 0.35;
+}
+
+.booth-shots-control output {
+    min-width: 26px;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Live: the series' progress */
+
+.booth-series {
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 12px;
+    background: rgba(44, 31, 24, 0.55);
+    color: #fff;
+    transform: translateX(-50%);
+    backdrop-filter: blur(6px);
+}
+
+.booth-series-text {
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.booth-series-dots {
+    display: flex;
+    gap: 5px;
+}
+
+.booth-series-dots span {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.3);
+}
+
+.booth-series-dots .is-done {
+    background: #fff;
+}
+
+.booth-series-dots .is-now {
+    background: var(--booth-accent);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6);
+}
+
+/* Shutter: the stop button during a series */
+
+.booth-shutter {
+    position: relative;
+}
+
+.booth-shutter.is-stop {
+    background: var(--booth-dark);
+}
+
+.booth-stop-square {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    background: #fff;
+}
+
+/* Status cards (idle / starting / error) */
+
+.booth-card {
+    position: relative;
+    max-width: 360px;
+    padding: 20px;
+    text-align: center;
+    color: #F8F4ED;
+}
+
+.booth-card-icon {
+    display: inline-grid;
+    place-items: center;
+    margin-bottom: 10px;
+}
+
+.booth-card--error .booth-card-icon {
+    color: var(--booth-accent);
+}
+
+.booth-card h2 {
+    margin: 0 0 6px;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+.booth-card p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: rgba(248, 244, 237, 0.78);
+}
+
+.booth-countdown {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    background: rgba(74, 52, 40, 0.55);
+    color: #fff;
+    font-size: 64px;
+    font-weight: 700;
+    animation: booth-tick 1s ease-out;
+}
+
+.booth-flash {
+    position: absolute;
+    inset: 0;
+    background: #fff;
+    opacity: 0;
+    pointer-events: none;
+    animation: booth-flash 0.45s ease-out;
+}
+
+/* Controls */
+
+.booth-controls {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 18px;
+    min-height: 84px;
+}
+
+.booth-controls--live {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 28px;
+}
+
+.booth-controls-side {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.booth-controls-side:first-child {
+    justify-content: flex-end;
+}
+
+.booth-shutter {
+    width: 78px;
+    height: 78px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--booth-accent);
+    color: #fff;
+    box-shadow:
+        0 0 0 5px var(--booth-paper),
+        0 0 0 8px var(--booth-accent),
+        0 10px 22px rgba(201, 143, 112, 0.45);
+    transition: transform 0.12s, background 0.2s;
+}
+
+.booth-shutter:hover:not(:disabled) {
+    background: var(--booth-accent-deep);
+    transform: scale(1.04);
+}
+
+.booth-shutter:active:not(:disabled) {
+    transform: scale(0.94);
+}
+
+.booth-round-btn {
+    position: relative;
+    width: 54px;
+    height: 54px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1.5px solid var(--booth-line);
+    border-radius: 50%;
+    background: var(--booth-paper);
+    color: var(--booth-ink);
+    box-shadow: var(--booth-shadow);
+    transition: background 0.2s, border-color 0.2s, transform 0.15s;
+}
+
+.booth-round-btn:hover:not(:disabled) {
+    border-color: var(--booth-accent);
+    transform: translateY(-1px);
+}
+
+.booth-round-btn.is-on {
+    background: var(--booth-accent-soft);
+    border-color: var(--booth-accent);
+}
+
+.booth-icon-badge {
+    position: absolute;
+    top: -6px;
+    right: -8px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--booth-accent);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.booth-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 120px;
+    padding: 11px 20px;
+    border: 1.5px solid var(--booth-line);
+    border-radius: 999px;
+    background: var(--booth-paper);
+    color: var(--booth-ink);
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+    text-decoration: none;
+    transition: transform 0.15s, background 0.2s, border-color 0.2s;
+}
+
+.booth-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: var(--booth-accent);
+}
+
+.booth-btn--primary {
+    background: var(--booth-dark);
+    border-color: var(--booth-dark);
+    color: #FFF8F1;
+}
+
+.booth-btn--primary:hover:not(:disabled) {
+    background: #4A2F22;
+    border-color: #4A2F22;
+}
+
+.booth-btn--wide {
+    min-width: 200px;
+}
+
+/* Start camera: the old dark button, now just the camera symbol. */
+.booth-controls .booth-start-btn {
+    flex: none;
+    min-width: 0;
+    width: 64px;
+    height: 46px;
+    padding: 0;
+}
+
+.booth-shots.is-compact {
+    align-self: center;
+}
+
+.booth-shots.is-compact .booth-shots-control {
+    height: 46px;
+    border-radius: 14px;
+}
+
+.booth-btn--ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--booth-muted);
+}
+
+/* Under the controls while the camera is on */
+.booth-camera-off {
+    display: flex;
+    justify-content: center;
+}
+
+.booth-link-btn {
+    border: none;
+    background: none;
+    padding: 2px 4px;
+    color: var(--booth-accent-deep);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.booth-text-btn {
+    display: inline-flex;
+    flex: none;
+    white-space: nowrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: var(--booth-ink);
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.booth-text-btn:hover:not(:disabled) {
+    background: var(--booth-card);
+}
+
+/* RIGHT PANEL: your photos */
+
+.booth-photos {
+    padding: 16px 14px 14px;
+    gap: 10px;
+}
+
+.booth-photos-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.booth-photos-head h2 {
+    margin-right: auto;
+}
+
+.booth-photos-head h2 {
+    display: flex;
+    white-space: nowrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+.booth-count {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--booth-card);
+    color: var(--booth-muted);
+    font-size: 12px;
+}
+
+.booth-photos-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    color: var(--booth-muted);
+}
+
+.booth-photos-tools .booth-link-btn {
+    padding-left: 0;
+}
+
+.booth-thumbs {
+    min-height: 0;
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    align-content: start;
+    gap: 10px;
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    overflow-y: auto;
+}
+
+.booth-thumb {
+    position: relative;
+    aspect-ratio: 0.82;
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--booth-card);
+    box-shadow: 0 0 0 2px transparent;
+    transition: box-shadow 0.2s;
+}
+
+.booth-thumb.is-viewing {
+    box-shadow: 0 0 0 2px var(--booth-line), 0 0 0 4px var(--booth-paper);
+}
+
+.booth-thumb.is-selected {
+    box-shadow: 0 0 0 3px var(--booth-accent);
+}
+
+.booth-thumb-view {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: none;
+    background: none;
+}
+
+.booth-thumb-view img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.booth-thumb-check {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: rgba(44, 31, 24, 0.28);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    transition: background 0.15s, transform 0.15s;
+}
+
+.booth-thumb-check:hover {
+    transform: scale(1.08);
+}
+
+.booth-thumb.is-selected .booth-thumb-check {
+    background: var(--booth-accent);
+}
+
+.booth-thumb--empty {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 4px;
+    color: #B5A496;
+    font-size: 13px;
+    background: transparent;
+    border: 1.5px dashed var(--booth-line);
+}
+
+.booth-photos-foot {
+    display: grid;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--booth-line);
+}
+
+.booth-photos-foot .booth-btn {
+    min-width: 0;
+    width: 100%;
+}
+
+.booth-message {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--booth-muted);
+}
+
+.booth-message.is-error {
+    color: var(--booth-accent-deep);
+}
+
+.booth-hint {
+    margin: 0;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: var(--booth-accent-soft);
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+
+.booth-hint a {
+    color: var(--booth-dark);
+    font-weight: 700;
+}
+
+/* SHARED */
+
+.booth button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.booth a:focus-visible,
+.booth button:focus-visible,
+.booth input:focus-visible {
+    outline: 3px solid var(--booth-ink);
+    outline-offset: 2px;
+}
+
+@keyframes booth-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.7); }
+    70% { box-shadow: 0 0 0 6px rgba(229, 72, 77, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0); }
+}
+
+@keyframes booth-flash {
+    0% { opacity: 0.95; }
+    100% { opacity: 0; }
+}
+
+@keyframes booth-pop {
+    from { transform: scale(0.97); opacity: 0.4; }
+    to { transform: scale(1); opacity: 1; }
+}
+
+@keyframes booth-tick {
+    from { transform: scale(1.25); opacity: 0.3; }
+    to { transform: scale(1); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .booth-live-dot,
+    .booth-flash,
+    .booth-photo,
+    .booth-countdown {
+        animation: none;
+    }
+
+    .booth-screen {
+        transition: none;
+    }
+}
+
+/* TABLETS: camera on top, then tools and photos side by side; page scrolls */
+
+@media (max-width: 1100px) {
+    .booth {
+        height: auto;
+        min-height: 100dvh;
+        overflow: visible;
+    }
+
+    .booth-body {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas:
+            "center center"
+            "side photos";
+    }
+
+    .booth-center {
+        grid-area: center;
+    }
+
+    .booth-side {
+        grid-area: side;
+    }
+
+    .booth-photos {
+        grid-area: photos;
+        max-height: 560px;
+    }
+
+    .booth-body.is-photos-closed {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "center" "side";
+    }
+
+    .booth-stage {
+        height: 62vh;
+        flex: 0 0 auto;
+    }
+}
+
+/* PHONES: one column */
+
+@media (max-width: 680px) {
+    .booth-body {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "center" "photos" "side";
+        padding: 12px;
+    }
+
+    .booth-body.is-photos-closed {
+        grid-template-areas: "center" "side";
+    }
+
+    .booth-stage {
+        height: 58vh;
+    }
+
+    .booth-controls--live {
+        gap: 10px;
+    }
+
+    .booth-shots.is-compact .booth-shots-control {
+        height: 42px;
+    }
+
+    .booth-shots.is-compact .booth-shots-control button {
+        width: 28px;
+    }
+
+    .booth-shots.is-compact .booth-shots-control output {
+        min-width: 18px;
+    }
+
+    .booth-controls-side {
+        gap: 10px;
+    }
+
+    .booth-round-btn {
+        width: 46px;
+        height: 46px;
+    }
+
+    .booth-shutter {
+        width: 68px;
+        height: 68px;
+    }
+
+    .booth-btn {
+        min-width: 0;
+        flex: 1 1 100px;
+        padding: 10px 12px;
+    }
+
+    .booth-thumbs {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}

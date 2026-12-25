@@ -23,19 +23,50 @@ export const PAPER_SIZES = {
   A6: { widthMm: 105, heightMm: 148 },
 }
 
+// Custom sheets: each side 50-297 mm, and the sheet must fit on A4
+// (so its shorter side is at most 210 mm).
+export const CUSTOM_MIN_MM = 50
+export const CUSTOM_MAX_MM = 297
+export const CUSTOM_MAX_SHORT_MM = 210
+
+// A custom width/height made valid: rounded, within the limits and able
+// to fit on an A4 sheet.
+export function clampCustomSize(widthMm, heightMm) {
+  const fix = (mm) => Math.round(Math.min(CUSTOM_MAX_MM, Math.max(CUSTOM_MIN_MM, Number(mm) || 0)))
+  let w = fix(widthMm)
+  let h = fix(heightMm)
+  if (Math.min(w, h) > CUSTOM_MAX_SHORT_MM) {
+    if (w <= h) w = CUSTOM_MAX_SHORT_MM
+    else h = CUSTOM_MAX_SHORT_MM
+  }
+  return { widthMm: w, heightMm: h }
+}
+
 const mmToPx = (mm, dpi = EXPORT_DPI) => Math.round((mm / 25.4) * dpi)
 
 // Page geometry for a sheet's paper size and orientation. Export sizes
-// include the optional bleed on every side.
-export function getPage({ size = 'A5', orientation = 'portrait', bleed = false } = {}) {
-  const paper = PAPER_SIZES[size] ?? PAPER_SIZES.A5
+// include the optional bleed on every side. A 'Custom' size uses the given
+// width/height (portrait = as entered, landscape = swapped).
+export function getPage({
+  size = 'A5',
+  orientation = 'portrait',
+  bleed = false,
+  customWidthMm = 120,
+  customHeightMm = 170,
+} = {}) {
+  const custom = size === 'Custom'
+  const paper = custom
+    ? clampCustomSize(customWidthMm, customHeightMm)
+    : (PAPER_SIZES[size] ?? PAPER_SIZES.A5)
   const landscape = orientation === 'landscape'
   const widthMm = landscape ? paper.heightMm : paper.widthMm
   const heightMm = landscape ? paper.widthMm : paper.heightMm
   const bleedMm = bleed ? BLEED_MM : 0
 
   return {
-    size: PAPER_SIZES[size] ? size : 'A5',
+    size: custom ? 'Custom' : PAPER_SIZES[size] ? size : 'A5',
+    // e.g. "A5" or "Custom 120 × 170 mm"
+    label: custom ? `Custom ${widthMm} × ${heightMm} mm` : (PAPER_SIZES[size] ? size : 'A5'),
     orientation: landscape ? 'landscape' : 'portrait',
     widthMm,
     heightMm,
@@ -50,13 +81,15 @@ export function getPage({ size = 'A5', orientation = 'portrait', bleed = false }
 export const TEXT_FONTS = [
   'Outfit',
   'DM Sans',
+  'Playfair Display',
   'Bangers',
   'Pacifico',
   'Permanent Marker',
   'Georgia',
 ]
 
-const TEXT_BASE_PX = 160
+// Text is rendered at this font size, then scaled to the sticker's size.
+export const TEXT_BASE_PX = 160
 
 export function sourceSize(source) {
   return {
@@ -293,6 +326,10 @@ export function drawPage(
     guides = false,
     background = '#ffffff',
     spriteCache,
+    // Editor only: ids of stickers to flag ({ outside, tooClose }), and the
+    // size (page units) of the resize handles on a single selected sticker.
+    warnings = null,
+    handleSize = 0,
   },
 ) {
   const ctx = canvas.getContext('2d')
@@ -349,7 +386,16 @@ export function drawPage(
       -(sticker.height / 2 + sprite.padY) * scale,
     )
     ctx.restore()
+  }
 
+  // Problem outlines, then the selection, over every sticker so a sticker
+  // on top can't hide them.
+  if (guides && warnings) {
+    for (const sticker of items) if (sticker.source) drawWarning(ctx, sticker, scale, warnings)
+  }
+
+  for (const sticker of items) {
+    if (!sticker.source) continue
     if (active.has(sticker.id) && guides) {
       const extent = stickerExtent(sticker)
       const w = (sticker.width + 2 * extent.x) * scale
@@ -365,6 +411,20 @@ export function drawPage(
       ctx.lineWidth = 1.5 * scale
       ctx.setLineDash([4 * scale, 3 * scale])
       ctx.strokeRect(-w / 2, -h / 2, w, h)
+
+      // Corner handles for resizing (only when one sticker is selected)
+      if (handleSize > 0 && active.size === 1) {
+        const size = handleSize * scale
+        ctx.setLineDash([])
+        ctx.lineWidth = 1.5 * scale
+        ctx.fillStyle = '#ffffff'
+        for (const [sx, sy] of HANDLE_CORNERS) {
+          ctx.beginPath()
+          ctx.rect((sx * w) / 2 - size / 2, (sy * h) / 2 - size / 2, size, size)
+          ctx.fill()
+          ctx.stroke()
+        }
+      }
       ctx.restore()
     }
   }
@@ -384,6 +444,64 @@ export function drawPage(
     ctx.strokeRect(x, y, w, h)
     ctx.restore()
   }
+}
+
+// Corners of a sticker's box, as signs of its local x and y.
+export const HANDLE_CORNERS = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, 1],
+]
+
+const WARNING_COLORS = {
+  outside: { line: '#D64545', fill: 'rgba(214, 69, 69, 0.10)' },
+  tooClose: { line: '#E08A1E', fill: 'rgba(224, 138, 30, 0.10)' },
+}
+
+// A sticker with a layout problem: a tinted, solid outline and a "!" badge
+// on its top-right corner. Crossing the margin (red) wins over spacing (amber).
+function drawWarning(ctx, sticker, scale, warnings) {
+  const kind = warnings.outside?.has(sticker.id)
+    ? 'outside'
+    : warnings.tooClose?.has(sticker.id)
+      ? 'tooClose'
+      : null
+  if (!kind) return
+
+  const { line, fill } = WARNING_COLORS[kind]
+  const extent = stickerExtent(sticker)
+  const w = (sticker.width + 2 * extent.x) * scale
+  const h = (sticker.height + 2 * extent.y) * scale
+
+  ctx.save()
+  ctx.translate((sticker.x + sticker.width / 2) * scale, (sticker.y + sticker.height / 2) * scale)
+  ctx.rotate((sticker.rotation * Math.PI) / 180)
+  ctx.fillStyle = fill
+  ctx.fillRect(-w / 2, -h / 2, w, h)
+  ctx.strokeStyle = line
+  ctx.lineWidth = 2 * scale
+  ctx.strokeRect(-w / 2, -h / 2, w, h)
+
+  // Badge just inside the top-right corner (so the sheet edge and resize
+  // handles don't cover it), kept upright
+  const r = 7 * scale
+  const inset = r + 3 * scale
+  ctx.translate(w / 2 - inset, -h / 2 + inset)
+  ctx.rotate((-sticker.rotation * Math.PI) / 180)
+  ctx.beginPath()
+  ctx.arc(0, 0, r, 0, Math.PI * 2)
+  ctx.fillStyle = line
+  ctx.fill()
+  ctx.lineWidth = 1.5 * scale
+  ctx.strokeStyle = '#ffffff'
+  ctx.stroke()
+  ctx.fillStyle = '#ffffff'
+  ctx.font = `700 ${10 * scale}px system-ui, sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText('!', 0, 0.5 * scale)
+  ctx.restore()
 }
 
 // A single sticker on a transparent canvas, rotated and with its shadow,
